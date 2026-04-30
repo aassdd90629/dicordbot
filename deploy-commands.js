@@ -27,6 +27,7 @@ if (!token) {
 
 if (!clientId) {
     console.error("找不到 Application ID (Client ID)");
+    process.exit(1);
 }
 
 const { REST, Routes, SlashCommandBuilder } = require('discord.js');

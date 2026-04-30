@@ -9,7 +9,7 @@ app.listen(port, () => console.log(`監聽埠號： ${port}`));
 // 引用 discord.js 所需的 
 const { Client, Events, GatewayIntentBits, Collection } = require('discord.js');
 // 機器人的 token
-const fs = require('node:fs');
+const fs = require('node:fs');  
 const path = require('node:path');
 // const client = new Client({intents: [GatewayIntentBits.Guilds]});
 const client = new Client({

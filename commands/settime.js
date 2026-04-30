@@ -15,9 +15,9 @@ module.exports = {
             .setRequired(true)),
     async execute(interaction) {
         const messageText = interaction.options.getString('message');
+        const role = interaction.options.getRole('target_role');
         const channelName = interaction.channel.name;
         const channel = interaction.channel;
-        const role = interaction.guild.roles.cache.find(r => channelName.includes(r.name) || r.name.includes(channelName));
         const baseName = channelName.split('-')[0];
         const newName = `${baseName}-${messageText}`;
 
