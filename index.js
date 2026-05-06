@@ -3,8 +3,10 @@ require('dotenv').config();
 const express = require('express');
 const app = express();
 const port = process.env.PORT || 3000;
+
+app.use(express.json());
 app.get('/', (req, res) => res.send('機器人運作中！'));
-app.listen(port, () => console.log(`監聽埠號： ${port}`));
+app.get('/health', (req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
 
 // 引用 discord.js 所需的 
 const { Client, Events, GatewayIntentBits, Collection } = require('discord.js');
@@ -100,3 +102,61 @@ if (token == null) {
         console.log('Login Promise 已完成解析');
     });
 }
+
+// === 接收 Google Apps Script 通知的 API ===
+app.post('/api/notify', async (req, res) => {
+    // 驗證 API 密鑰
+    const secret = req.headers['x-api-secret'] || req.body.secret;
+    if (!process.env.API_SECRET || secret !== process.env.API_SECRET) {
+        return res.status(401).json({ error: '未授權' });
+    }
+
+    // 檢查機器人是否已上線
+    if (!client.isReady()) {
+        return res.status(503).json({ error: '機器人尚未就緒' });
+    }
+
+    const { sheetName, location, oldValue, newValue, editor, timestamp, channelId, roleId } = req.body;
+
+    // 頻道 ID：優先用 payload 傳入的，否則用環境變數預設值
+    const targetChannelId = channelId || process.env.NOTIFY_CHANNEL_ID;
+    // 身分組 ID：優先用 payload 傳入的，否則用環境變數預設值
+    const targetRoleId = roleId || process.env.NOTIFY_ROLE_ID;
+
+    if (!targetChannelId) {
+        return res.status(400).json({ error: '缺少 channelId，請在 payload 或環境變數 NOTIFY_CHANNEL_ID 中設定' });
+    }
+
+    try {
+        const channel = await client.channels.fetch(targetChannelId);
+        if (!channel) {
+            return res.status(404).json({ error: '找不到頻道' });
+        }
+
+        // 組合通知訊息
+        let message = '';
+        if (targetRoleId) {
+            message += `<@&${targetRoleId}> `;
+        }
+        message += `📝 **${sheetName || '試算表'}** 已更新\n`;
+        message += `> 📍 位置：${location || '未知'}\n`;
+        if (oldValue) message += `> ⬅️ 舊值：${oldValue}\n`;
+        if (newValue) message += `> ➡️ 新值：${newValue}\n`;
+        if (editor) message += `> 👤 編輯者：${editor}\n`;
+        if (timestamp) message += `> 🕐 時間：${timestamp}`;
+
+        await channel.send({
+            content: message,
+            allowedMentions: { roles: targetRoleId ? [targetRoleId] : [] }
+        });
+
+        console.log(`[GAS 通知] 已發送到頻道 ${targetChannelId}`);
+        res.json({ success: true });
+    } catch (error) {
+        console.error('[GAS 通知] 發送失敗:', error);
+        res.status(500).json({ error: '發送失敗', detail: error.message });
+    }
+});
+
+// 啟動 HTTP 伺服器
+app.listen(port, () => console.log(`監聽埠號： ${port}`));
