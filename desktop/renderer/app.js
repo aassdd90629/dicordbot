@@ -78,6 +78,7 @@ const el = {
     btnTestGas: document.getElementById('btnTestGas'),
     settingsForm: document.getElementById('settingsForm'),
     envPathDisplay: document.getElementById('envPathDisplay'),
+    btnImportEnv: document.getElementById('btnImportEnv'),
     dirtyHint: document.getElementById('dirtyHint'),
     btnSaveAndRestart: document.getElementById('btnSaveAndRestart'),
     prefAutoStartBot: document.getElementById('pref-autoStartBot'),
@@ -512,6 +513,34 @@ function bindEvents() {
             input.type = reveal ? 'text' : 'password';
             btn.textContent = reveal ? '隱藏' : '顯示';
         });
+    });
+
+    el.btnImportEnv.addEventListener('click', async () => {
+        el.btnImportEnv.disabled = true;
+        try {
+            const res = await window.botApi.importEnvFile();
+            if (res.canceled) return;
+            if (!res.ok) {
+                showToast(`匯入失敗：${res.error}`, 'error');
+                return;
+            }
+            if (!res.filledKeys || res.filledKeys.length === 0) {
+                showToast(`檔案 ${res.fileName} 內沒有偵測到可用的設定欄位。`, 'error');
+                return;
+            }
+
+            for (const key of res.filledKeys) {
+                const input = document.getElementById(`env-${key}`);
+                if (input && res.env[key]) {
+                    input.value = res.env[key];
+                }
+            }
+
+            setDirty(true);
+            showToast(`已從 ${res.fileName} 自動填入 ${res.filledKeys.length} 個欄位，確認後請按「儲存設定」！`, 'success');
+        } finally {
+            el.btnImportEnv.disabled = false;
+        }
     });
 
     el.settingsForm.addEventListener('input', () => setDirty(true));

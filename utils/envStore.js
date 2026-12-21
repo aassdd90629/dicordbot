@@ -66,31 +66,40 @@ function serializeEnvContent(existingContent, updates) {
 }
 
 /**
+ * 解析 .env 文字內容並回傳受管理的設定鍵值與有值的欄位清單。
+ * @param {string} content
+ * @returns {{ env: Record<string, string>, filledKeys: string[] }}
+ */
+function parseEnvConfig(content) {
+    const parsed = content ? dotenv.parse(content) : {};
+
+    const env = {};
+    for (const key of MANAGED_ENV_KEYS) {
+        env[key] = (parsed[key] ?? '').trim();
+    }
+
+    // 若尚未設定 GUILD_IDS，自動彙整舊版伺服器 ID 變數方便介面顯示
+    if (!env.GUILD_IDS) {
+        const legacyIds = ['TEST_SERVER_ID', 'BOSS_SERVER_ID', 'aassdd51263sever', 'bosssever']
+            .map(key => parsed[key]?.trim())
+            .filter(Boolean);
+        if (legacyIds.length > 0) {
+            env.GUILD_IDS = [...new Set(legacyIds)].join(',');
+        }
+    }
+
+    const filledKeys = MANAGED_ENV_KEYS.filter(key => Boolean(env[key]));
+    return { env, filledKeys };
+}
+
+/**
  * 讀取指定 .env 檔案並回傳受管理的設定值（若檔案不存在則回傳空字串）。
  * @param {string} envPath
  * @returns {Record<string, string>}
  */
 function readEnvConfig(envPath) {
-    const parsed = fs.existsSync(envPath)
-        ? dotenv.parse(fs.readFileSync(envPath, 'utf8'))
-        : {};
-
-    const result = {};
-    for (const key of MANAGED_ENV_KEYS) {
-        result[key] = parsed[key] ?? '';
-    }
-
-    // 若尚未設定 GUILD_IDS，自動彙整舊版伺服器 ID 變數方便介面顯示
-    if (!result.GUILD_IDS) {
-        const legacyIds = ['TEST_SERVER_ID', 'BOSS_SERVER_ID', 'aassdd51263sever', 'bosssever']
-            .map(key => parsed[key]?.trim())
-            .filter(Boolean);
-        if (legacyIds.length > 0) {
-            result.GUILD_IDS = [...new Set(legacyIds)].join(',');
-        }
-    }
-
-    return result;
+    const raw = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
+    return parseEnvConfig(raw).env;
 }
 
 /**
@@ -139,6 +148,7 @@ module.exports = {
     MANAGED_ENV_KEYS,
     formatEnvValue,
     serializeEnvContent,
+    parseEnvConfig,
     readEnvConfig,
     writeEnvConfig,
     applyEnvToProcess,

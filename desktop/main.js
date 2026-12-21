@@ -1,8 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell, dialog } = require('electron');
 const { BotService } = require('../bot/service');
-const { readEnvConfig, writeEnvConfig, applyEnvToProcess } = require('../utils/envStore');
+const { parseEnvConfig, readEnvConfig, writeEnvConfig, applyEnvToProcess } = require('../utils/envStore');
 const { defaultLogger } = require('../utils/logger');
 const { sendGasRequest } = require('../utils/discordErrors');
 const { createStatusIconPng } = require('./trayIcon');
@@ -364,6 +364,46 @@ function registerIpcHandlers() {
             isPackaged: app.isPackaged,
             appVersion: app.getVersion(),
         };
+    });
+
+    ipcMain.handle('config:importEnvFile', async () => {
+        try {
+            const result = await dialog.showOpenDialog(mainWindow, {
+                title: '選擇要匯入的 .env 設定檔',
+                properties: ['openFile'],
+                filters: [
+                    { name: '環境設定檔 (.env)', extensions: ['env', 'txt'] },
+                    { name: '所有檔案', extensions: ['*'] },
+                ],
+            });
+
+            if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+                return { ok: true, canceled: true };
+            }
+
+            const filePath = result.filePaths[0];
+            const stat = fs.statSync(filePath);
+            if (stat.size > 256 * 1024) {
+                const msg = '選擇的檔案過大（上限 256 KB），請確認是否為文字格式的 .env 檔案。';
+                defaultLogger.warn('desktop', `匯入 .env 失敗：${msg}`, { fileName: path.basename(filePath) });
+                return { ok: false, error: msg };
+            }
+
+            const raw = fs.readFileSync(filePath, 'utf8');
+            const { env, filledKeys } = parseEnvConfig(raw);
+            const fileName = path.basename(filePath);
+
+            defaultLogger.info('desktop', `已匯入 ${fileName}（自動解析 ${filledKeys.length} 個欄位）`, {
+                fileName,
+                filledKeys,
+            });
+
+            return { ok: true, canceled: false, env, filledKeys, fileName };
+        } catch (error) {
+            const msg = error?.message || String(error);
+            defaultLogger.error('desktop', `匯入 .env 失敗：${msg}`, { error });
+            return { ok: false, error: msg };
+        }
     });
 
     ipcMain.handle('config:save', (_event, payload) => {

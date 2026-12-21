@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
     serializeEnvContent,
+    parseEnvConfig,
     readEnvConfig,
     writeEnvConfig,
 } = require('../utils/envStore');
@@ -57,5 +58,22 @@ describe('utils/envStore', () => {
             delete process.env.PORT;
             fs.rmSync(tmpDir, { recursive: true, force: true });
         }
+    });
+
+    it('parseEnvConfig 可解析匯入的 .env 文字並列出已填入欄位', () => {
+        const raw = [
+            '# imported',
+            'TOKEN="tok_123"',
+            'CLIENT_ID=999888777666555444',
+            'PORT=8080',
+            'bosssever=111222333444555666',
+        ].join('\n');
+
+        const { env, filledKeys } = parseEnvConfig(raw);
+        assert.equal(env.TOKEN, 'tok_123');
+        assert.equal(env.CLIENT_ID, '999888777666555444');
+        assert.equal(env.GUILD_IDS, '111222333444555666');
+        assert.equal(env.PORT, '8080');
+        assert.deepEqual(filledKeys.sort(), ['CLIENT_ID', 'GUILD_IDS', 'PORT', 'TOKEN']);
     });
 });

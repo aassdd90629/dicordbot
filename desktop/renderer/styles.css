@@ -617,6 +617,13 @@ body {
     gap: 8px;
 }
 
+.panel-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
 .panel-header h4 {
     font-size: 14px;
     font-weight: 600;

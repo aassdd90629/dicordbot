@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('botApi', {
     testNotify: payload => ipcRenderer.invoke('bot:testNotify', payload),
     testGas: () => ipcRenderer.invoke('bot:testGas'),
     getConfig: () => ipcRenderer.invoke('config:get'),
+    importEnvFile: () => ipcRenderer.invoke('config:importEnvFile'),
     saveConfig: payload => ipcRenderer.invoke('config:save', payload),
     openExternal: url => ipcRenderer.invoke('shell:openExternal', url),
     onStatus: callback => subscribe('bot:status', callback),
