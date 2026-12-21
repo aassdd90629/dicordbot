@@ -1,93 +1,110 @@
-// 建立一個HTPP伺服器
-const express = require('express');
-const app = express();
-const port = process.env.PORT || 3000;
+require('dotenv').config();
 
-app.get('/', (req, res) => res.send('機器人運作中！'));
-app.listen(port, () => console.log(`監聽埠號： ${port}`));
+const {
+    Client,
+    Events,
+    GatewayIntentBits,
+    Collection,
+    MessageFlags,
+} = require('discord.js');
+const { loadCommands } = require('./utils/loadCommands');
+const { createApp } = require('./server/app');
 
-// 引用 discord.js 所需的 
-const { Client, Events, GatewayIntentBits, Collection } = require('discord.js');
-// 機器人的 token
-const fs = require('node:fs');
-const path = require('node:path');
-// const client = new Client({intents: [GatewayIntentBits.Guilds]});
+const token = process.env.TOKEN;
+if (!token) {
+    console.error('錯誤：找不到機器人 Token（請在 .env 設定 TOKEN）！');
+    process.exit(1);
+}
+
+const port = Number(process.env.PORT) || 3000;
+
 const client = new Client({
-    intents:[
-        // 權限 設8
-        GatewayIntentBits.Guilds,
-        // 伺服器訊息
-        GatewayIntentBits.GuildMessages,
-        // 訊息內容
-        GatewayIntentBits.MessageContent,
-        // 使用者有誰
-        GatewayIntentBits.GuildMembers,
-    ],
+    intents: [GatewayIntentBits.Guilds],
 });
 
-client.commands  = new Collection();
-
-const commandsPath = path.join(__dirname, 'commands');
-const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-
-for(let i = 0; i < commandFiles.length; i++){
-    const file = commandFiles[i];
-    const filePath = path.join(commandsPath, file);
-    const command = require(filePath);
-
-    if('data' in command && 'execute' in command){
-        client.commands.set(command.data.name, command);
-        console.log(`已載入${command.data.name}`);
-    }
+client.commands = new Collection();
+for (const command of loadCommands()) {
+    client.commands.set(command.data.name, command);
+    console.log(`已載入指令：/${command.data.name}`);
 }
 
 client.on(Events.InteractionCreate, async interaction => {
     if (!interaction.isChatInputCommand()) return;
 
-    // 從 Collection 中根據名稱抓取對應的指令物件
     const command = interaction.client.commands.get(interaction.commandName);
-
     if (!command) {
         console.error(`找不到名稱為 ${interaction.commandName} 的指令。`);
         return;
     }
 
     try {
-        // 執行該指令檔案中的 execute 函數
         await command.execute(interaction);
     } catch (error) {
-        console.error(error);
-        if (interaction.replied || interaction.deferred) {
-            await interaction.followUp({ content: '執行指令時發生錯誤！', ephemeral: true });
-        } else {
-            await interaction.reply({ content: '執行指令時發生錯誤！', ephemeral: true });
+        console.error(`[interaction] 執行 /${interaction.commandName} 發生錯誤:`, error);
+
+        const errorPayload = {
+            content: '執行指令時發生錯誤！',
+            flags: MessageFlags.Ephemeral,
+        };
+
+        try {
+            if (interaction.replied || interaction.deferred) {
+                await interaction.followUp(errorPayload);
+            } else {
+                await interaction.reply(errorPayload);
+            }
+        } catch (replyError) {
+            console.error('[interaction] 無法回覆錯誤訊息:', replyError);
         }
     }
 });
 
-
-// ctrl + F12 進入 Events 有甚麼事件 once 是回報一次
-client.once(Events.ClientReady, c => {
-    console.log(`Ready ${c.user.tag}`);
+client.once(Events.ClientReady, readyClient => {
+    console.log(`Discord Bot 已上線：${readyClient.user.tag}`);
 });
 
-// token login
-let token;
-require('dotenv').config();
-try {
-    const config = require('./config.json');
-    token = config.DiscordBotToken;
-} catch (error) {
-    // 如果找不到 config.json，就從環境變數讀取 (雲端用)
-    token = process.env.TOKEN;
-    if(!token){
-        console.log('沒有');
-    }
+client.on(Events.Error, error => {
+    console.error('[discord] Client 錯誤:', error);
+});
+
+const app = createApp(client);
+const server = app.listen(port, () => {
+    console.log(`HTTP 伺服器監聽埠號：${port}`);
+});
+
+let isShuttingDown = false;
+function shutdown(signal) {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
+    console.log(`收到 ${signal}，正在優雅關閉伺服器與 Discord 連線...`);
+
+    const forceExitTimer = setTimeout(() => {
+        console.error('關閉逾時，強制結束程序。');
+        process.exit(1);
+    }, 10_000);
+    forceExitTimer.unref();
+
+    server.close(() => {
+        client.destroy();
+        console.log('已完成關閉。');
+        process.exit(0);
+    });
 }
 
-if (!token) {
-    console.error("錯誤：找不到機器人 Token！");
-    process.exit(1);
-}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-client.login(token);
+process.on('unhandledRejection', reason => {
+    console.error('[process] Unhandled Rejection:', reason);
+});
+
+process.on('uncaughtException', error => {
+    console.error('[process] Uncaught Exception:', error);
+    shutdown('uncaughtException');
+});
+
+client.login(token).catch(error => {
+    console.error('Discord Bot 登入失敗：', error);
+    shutdown('loginFailed');
+});

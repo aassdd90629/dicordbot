@@ -31,3 +31,7 @@ Thumbs.db
 # 編譯後的 JavaScript 檔案
 dist/
 out/
+
+
+# --- 本地筆記與審查報告 (不上 Git) ---
+notes/

@@ -1,71 +1,79 @@
-// 新增機器人指令用
-require('dotenv').config(); 
+require('dotenv').config();
 
-let token;
-let clientId;
-let guildIds = [];
+const { REST, Routes } = require('discord.js');
+const { loadCommands } = require('./utils/loadCommands');
 
-try {
-    const config = require('./config.json');
-    token = config.DiscordBotToken;
-    clientId = config.ApplicationID;
-    
-    if (config.aassdd51263sever) guildIds.push(config.aassdd51263sever);
-    if (config.bosssever) guildIds.push(config.bosssever);
-
-} catch (error) {
-    token = process.env.TOKEN;
-    clientId = process.env.CLIENT_ID;
-    if (process.env.TEST_SERVER_ID) guildIds.push(process.env.TEST_SERVER_ID);
-    if (process.env.BOSS_SERVER_ID) guildIds.push(process.env.BOSS_SERVER_ID);
-}
-
-if (!token) {
-    console.error("找不到機器人 Token");
-    process.exit(1);
-}
-
-if (!clientId) {
-    console.error("找不到 Application ID (Client ID)");
-}
-
-const { REST, Routes, SlashCommandBuilder } = require('discord.js');
-
-const fs = require('node:fs');
-const path = require('node:path');
-const commands = [];
-// 取得 commands 資料夾的路徑
-const commandsPath = path.join(__dirname, 'commands');
-const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-
-
-for (let i = 0; i < commandFiles.length; i++) {
-    const file = commandFiles[i];
-    const filePath = path.join(commandsPath, file);
-    const command = require(filePath);
-    if ('data' in command && 'execute' in command) {
-        commands.push(command.data.toJSON());
-    } else {
-        console.log(`${filePath} 缺少必要的 "data" 或 "execute" 屬性。`);
+/**
+ * 從環境變數解析要註冊指令的伺服器 ID 清單。
+ * 優先讀取逗號分隔的 GUILD_IDS，若未設定則相容舊版單一伺服器變數名稱。
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string[]}
+ */
+function resolveGuildIds(env = process.env) {
+    if (env.GUILD_IDS) {
+        return env.GUILD_IDS
+            .split(',')
+            .map(id => id.trim())
+            .filter(Boolean);
     }
+
+    const legacyKeys = [
+        'TEST_SERVER_ID',
+        'BOSS_SERVER_ID',
+        'aassdd51263sever',
+        'bosssever',
+    ];
+
+    const ids = legacyKeys
+        .map(key => env[key]?.trim())
+        .filter(Boolean);
+
+    return [...new Set(ids)];
 }
 
+async function deployCommands() {
+    const token = process.env.TOKEN;
+    const clientId = process.env.CLIENT_ID;
+    const guildIds = resolveGuildIds(process.env);
 
-const rest = new REST({version: '10'}).setToken(token);
+    if (!token) {
+        console.error('錯誤：找不到環境變數 TOKEN');
+        process.exit(1);
+    }
 
-(async () => {
+    if (!clientId) {
+        console.error('錯誤：找不到環境變數 CLIENT_ID');
+        process.exit(1);
+    }
+
+    if (guildIds.length === 0) {
+        console.error('錯誤：未設定任何伺服器 ID（請在 .env 設定 GUILD_IDS）');
+        process.exit(1);
+    }
+
+    const commands = loadCommands().map(command => command.data.toJSON());
+    const rest = new REST({ version: '10' }).setToken(token);
+
     try {
-        console.log(`正在更新 ${commands.length} 個斜線指令...`);
+        console.log(`正在向 ${guildIds.length} 個伺服器更新 ${commands.length} 個斜線指令...`);
 
         for (const guildId of guildIds) {
             await rest.put(
                 Routes.applicationGuildCommands(clientId, guildId),
                 { body: commands },
             );
+            console.log(`已成功註冊指令至伺服器：${guildId}`);
         }
 
-        console.log('成功註冊指令！');
+        console.log('所有伺服器指令註冊完成！');
     } catch (error) {
-        console.error(error);
+        console.error('註冊斜線指令失敗：', error);
+        process.exit(1);
     }
-})();
+}
+
+if (require.main === module) {
+    deployCommands();
+}
+
+module.exports = { resolveGuildIds, deployCommands };
