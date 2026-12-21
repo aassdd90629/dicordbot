@@ -177,7 +177,10 @@ describe('commands/settime', () => {
             channelName: '炎魔-1000',
             message: '1100',
             setNameImpl: async () => {
-                throw new Error('Missing Permissions');
+                const err = new Error('Missing Permissions');
+                err.code = 50013;
+                err.status = 403;
+                throw err;
             },
         });
 

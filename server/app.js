@@ -1,6 +1,7 @@
 const express = require('express');
 const { verifyApiSecret } = require('./middleware/auth');
 const { createNotifyRouter } = require('./routes/notify');
+const { defaultLogger } = require('../utils/logger');
 
 /**
  * 建立 Express 應用程式，包含存活端點、健康檢查與 GAS 反向通知 API。
@@ -32,10 +33,17 @@ function createApp(client) {
     // eslint-disable-next-line no-unused-vars
     app.use((err, req, res, next) => {
         if (err && err.type === 'entity.parse.failed') {
+            defaultLogger.warn('http:server', '收到格式錯誤的 JSON 請求內容。', {
+                path: req.originalUrl,
+                httpStatus: 400,
+            });
             return res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
         }
 
-        console.error('[express] 未預期錯誤:', err);
+        defaultLogger.error('http:server', `Express 未預期錯誤：${err?.message || err}`, {
+            path: req.originalUrl,
+            error: err,
+        });
         return res.status(500).json({ ok: false, error: 'Internal server error' });
     });
 

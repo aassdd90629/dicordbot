@@ -1,3 +1,5 @@
+const MAX_UI_LOGS = 50;
+
 const STATUS_MAP = {
     online: { label: '已上線', title: '機器人運作中', sub: 'Discord Gateway 與本地 HTTP 伺服器均已連線就緒。' },
     starting: { label: '啟動中', title: '正在連線至 Discord...', sub: '正在載入斜線指令並啟動本地 HTTP 伺服器。' },
@@ -22,7 +24,9 @@ const state = {
     status: null,
     logs: [],
     logFilter: 'all',
+    logSource: 'all',
     logSearch: '',
+    expandedLogIds: new Set(),
     isDirty: false,
     toastTimer: null,
 };
@@ -60,8 +64,10 @@ const el = {
     fullLogs: document.getElementById('fullLogs'),
     jumpToLogsBtn: document.getElementById('jumpToLogsBtn'),
     filterBtns: document.querySelectorAll('.filter-btn'),
+    logSourceFilter: document.getElementById('logSourceFilter'),
     logSearch: document.getElementById('logSearch'),
     autoScrollToggle: document.getElementById('autoScrollToggle'),
+    btnOpenLogsFolder: document.getElementById('btnOpenLogsFolder'),
     btnCopyLogs: document.getElementById('btnCopyLogs'),
     btnClearLogs: document.getElementById('btnClearLogs'),
     testNotifyForm: document.getElementById('testNotifyForm'),
@@ -69,6 +75,7 @@ const el = {
     testNotifyChannel: document.getElementById('testNotifyChannel'),
     testNotifyRole: document.getElementById('testNotifyRole'),
     btnTestNotify: document.getElementById('btnTestNotify'),
+    btnTestGas: document.getElementById('btnTestGas'),
     settingsForm: document.getElementById('settingsForm'),
     envPathDisplay: document.getElementById('envPathDisplay'),
     dirtyHint: document.getElementById('dirtyHint'),
@@ -80,12 +87,37 @@ const el = {
 };
 
 function showToast(message, type = 'info') {
-    el.toast.textContent = message;
+    el.toast.innerHTML = '';
+    const text = document.createElement('span');
+    text.textContent = message;
+    el.toast.appendChild(text);
+
+    if (type === 'error') {
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button';
+        jumpBtn.className = 'toast-link';
+        jumpBtn.textContent = '查看日誌';
+        jumpBtn.addEventListener('click', () => {
+            setLogFilter('error');
+            switchView('logs');
+            el.toast.classList.add('hidden');
+        });
+        el.toast.appendChild(jumpBtn);
+    }
+
     el.toast.className = `toast ${type}`;
     if (state.toastTimer) clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => {
         el.toast.classList.add('hidden');
-    }, 3200);
+    }, type === 'error' ? 5500 : 3200);
+}
+
+function setLogFilter(level) {
+    state.logFilter = level;
+    el.filterBtns.forEach(b => {
+        b.classList.toggle('active', b.dataset.level === level);
+    });
+    renderLogs();
 }
 
 function setDirty(dirty) {
@@ -179,7 +211,26 @@ function renderStatus(status) {
     }
 }
 
-function createLogRow(entry) {
+function formatLogDetails(entry) {
+    const parts = [];
+    if (entry.meta && Object.keys(entry.meta).length > 0) {
+        parts.push(JSON.stringify(entry.meta, null, 2));
+    }
+    if (entry.stack) {
+        parts.push(entry.stack);
+    }
+    return parts.join('\n\n');
+}
+
+function createLogEntryNode(entry, allowExpand) {
+    const hasDetails = Boolean(
+        (entry.meta && Object.keys(entry.meta).length > 0) || entry.stack,
+    );
+    const isExpanded = allowExpand && hasDetails && state.expandedLogIds.has(entry.id);
+
+    const wrapper = document.createElement('div');
+    wrapper.className = `log-entry${allowExpand && hasDetails ? ' expandable' : ''}`;
+
     const row = document.createElement('div');
     row.className = 'log-line';
 
@@ -191,11 +242,47 @@ function createLogRow(entry) {
     level.className = `log-level ${entry.level}`;
     level.textContent = entry.level;
 
+    const source = document.createElement('span');
+    source.className = 'log-source';
+    source.textContent = entry.source || 'app';
+    source.title = entry.source || 'app';
+
+    const msgWrap = document.createElement('span');
+    msgWrap.className = 'log-msg-wrap';
+
     const msg = document.createElement('span');
     msg.textContent = entry.message;
+    msgWrap.appendChild(msg);
 
-    row.append(time, level, msg);
-    return row;
+    if (allowExpand && hasDetails) {
+        const hint = document.createElement('span');
+        hint.className = 'log-detail-hint';
+        hint.textContent = isExpanded ? '▲ 收合' : '▼ 詳情';
+        msgWrap.appendChild(hint);
+    }
+
+    row.append(time, level, source, msgWrap);
+    wrapper.appendChild(row);
+
+    if (allowExpand && hasDetails) {
+        row.addEventListener('click', () => {
+            if (state.expandedLogIds.has(entry.id)) {
+                state.expandedLogIds.delete(entry.id);
+            } else {
+                state.expandedLogIds.add(entry.id);
+            }
+            renderLogs();
+        });
+
+        if (isExpanded) {
+            const details = document.createElement('pre');
+            details.className = 'log-details';
+            details.textContent = formatLogDetails(entry);
+            wrapper.appendChild(details);
+        }
+    }
+
+    return wrapper;
 }
 
 function getFilteredLogs() {
@@ -204,8 +291,12 @@ function getFilteredLogs() {
         if (state.logFilter !== 'all' && entry.level !== state.logFilter) {
             return false;
         }
-        if (keyword && !entry.message.toLowerCase().includes(keyword)) {
+        if (state.logSource !== 'all' && (entry.source || 'app') !== state.logSource) {
             return false;
+        }
+        if (keyword) {
+            const haystack = `${entry.source || ''} ${entry.message} ${JSON.stringify(entry.meta || '')}`.toLowerCase();
+            if (!haystack.includes(keyword)) return false;
         }
         return true;
     });
@@ -220,7 +311,7 @@ function renderLogs() {
         el.recentLogs.innerHTML = '<div class="empty-state">尚無日誌紀錄，啟動機器人後將即時顯示活動。</div>';
     } else {
         for (const entry of recent) {
-            el.recentLogs.appendChild(createLogRow(entry));
+            el.recentLogs.appendChild(createLogEntryNode(entry, false));
         }
         el.recentLogs.scrollTop = el.recentLogs.scrollHeight;
     }
@@ -231,7 +322,7 @@ function renderLogs() {
         el.fullLogs.innerHTML = '<div class="empty-state">沒有符合目前篩選條件的日誌紀錄。</div>';
     } else {
         for (const entry of filtered) {
-            el.fullLogs.appendChild(createLogRow(entry));
+            el.fullLogs.appendChild(createLogEntryNode(entry, true));
         }
         if (el.autoScrollToggle.checked) {
             el.fullLogs.scrollTop = el.fullLogs.scrollHeight;
@@ -350,7 +441,7 @@ function bindEvents() {
                 roleId: el.testNotifyRole.value.trim() || undefined,
             });
             if (!res.ok) {
-                showToast(`發送失敗：${res.error}`, 'error');
+                showToast(`通知失敗：${res.error}`, 'error');
             } else {
                 showToast('測試通知已送出至 Discord！', 'success');
                 el.testNotifyMessage.value = '';
@@ -360,13 +451,27 @@ function bindEvents() {
         }
     });
 
+    el.btnTestGas.addEventListener('click', async () => {
+        el.btnTestGas.disabled = true;
+        try {
+            const res = await window.botApi.testGas();
+            if (!res.ok) {
+                showToast(`GAS 測試失敗：${res.error}`, 'error');
+            } else {
+                showToast(`GAS 連線成功（HTTP ${res.status}，${res.durationMs}ms）！`, 'success');
+            }
+        } finally {
+            el.btnTestGas.disabled = false;
+        }
+    });
+
     el.filterBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-            el.filterBtns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            state.logFilter = btn.dataset.level;
-            renderLogs();
-        });
+        btn.addEventListener('click', () => setLogFilter(btn.dataset.level));
+    });
+
+    el.logSourceFilter.addEventListener('change', () => {
+        state.logSource = el.logSourceFilter.value;
+        renderLogs();
     });
 
     el.logSearch.addEventListener('input', () => {
@@ -374,9 +479,20 @@ function bindEvents() {
         renderLogs();
     });
 
+    el.btnOpenLogsFolder.addEventListener('click', async () => {
+        const res = await window.botApi.openLogsFolder();
+        if (!res.ok) {
+            showToast(`開啟資料夾失敗：${res.error}`, 'error');
+        }
+    });
+
     el.btnCopyLogs.addEventListener('click', async () => {
         const text = getFilteredLogs()
-            .map(l => `[${formatTime(l.timestamp)}] [${l.level.toUpperCase()}] ${l.message}`)
+            .map(l => {
+                const base = `[${formatTime(l.timestamp)}] [${l.level.toUpperCase()}] [${l.source || 'app'}] ${l.message}`;
+                const details = formatLogDetails(l);
+                return details ? `${base}\n${details}` : base;
+            })
             .join('\n');
         await navigator.clipboard.writeText(text);
         showToast('已複製日誌到剪貼簿。', 'success');
@@ -384,7 +500,8 @@ function bindEvents() {
 
     el.btnClearLogs.addEventListener('click', async () => {
         await window.botApi.clearLogs();
-        showToast('已清除日誌。', 'info');
+        state.expandedLogIds.clear();
+        showToast('已清除日誌與本機紀錄檔。', 'info');
     });
 
     document.querySelectorAll('.toggle-secret').forEach(btn => {
@@ -409,7 +526,6 @@ function bindEvents() {
         await saveSettings(true);
     });
 
-    // 快捷鍵：Ctrl+1/2/3 切換分頁，Ctrl+S 於設定頁快速儲存
     window.addEventListener('keydown', event => {
         if (!event.ctrlKey || event.altKey || event.metaKey) return;
         if (event.key === '1') {
@@ -437,7 +553,7 @@ async function init() {
         loadConfig(),
     ]);
 
-    state.logs = logs;
+    state.logs = logs.slice(-MAX_UI_LOGS);
     renderStatus(status);
     renderLogs();
 
@@ -447,12 +563,15 @@ async function init() {
 
     window.botApi.onLog(entry => {
         state.logs.push(entry);
-        if (state.logs.length > 500) state.logs.shift();
+        if (state.logs.length > MAX_UI_LOGS) {
+            state.logs.splice(0, state.logs.length - MAX_UI_LOGS);
+        }
         renderLogs();
     });
 
     window.botApi.onLogsCleared(() => {
         state.logs = [];
+        state.expandedLogIds.clear();
         renderLogs();
     });
 

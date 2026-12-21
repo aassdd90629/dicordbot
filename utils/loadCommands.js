@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { defaultLogger } = require('./logger');
 
 /**
  * 載入 commands 目錄下所有有效的斜線指令模組。
@@ -21,7 +22,7 @@ function loadCommands(commandsDir = path.join(__dirname, '..', 'commands')) {
         if ('data' in command && 'execute' in command) {
             commands.push({ ...command, filePath });
         } else {
-            console.warn(`[警告] ${filePath} 缺少必要的 "data" 或 "execute" 屬性，已略過。`);
+            defaultLogger.warn('bot', `${filePath} 缺少必要的 "data" 或 "execute" 屬性，已略過。`);
         }
     }
 

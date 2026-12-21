@@ -248,13 +248,22 @@
                                     <input id="testNotifyChannel" type="text" placeholder="頻道 ID（留空用預設）" />
                                     <input id="testNotifyRole" type="text" placeholder="身分組 ID（留空用預設）" />
                                 </div>
-                                <button id="btnTestNotify" type="submit" class="btn btn-secondary">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <line x1="22" y1="2" x2="11" y2="13" />
-                                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
-                                    </svg>
-                                    <span>發送測試通知</span>
-                                </button>
+                                <div class="inline-inputs">
+                                    <button id="btnTestNotify" type="submit" class="btn btn-secondary">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <line x1="22" y1="2" x2="11" y2="13" />
+                                            <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                                        </svg>
+                                        <span>發送 Discord 通知</span>
+                                    </button>
+                                    <button id="btnTestGas" type="button" class="btn btn-ghost">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                                        </svg>
+                                        <span>測試 GAS 連線</span>
+                                    </button>
+                                </div>
                             </form>
                         </div>
 
@@ -276,7 +285,7 @@
                     <header class="page-header">
                         <div>
                             <h2>即時日誌</h2>
-                            <p class="muted">即時追蹤斜線指令執行、HTTP 狀態與錯誤紀錄（保留最近 500 筆）</p>
+                            <p class="muted">保留最近 50 筆並自動寫入 <code>logs/app.log</code> 與 <code>logs/error.log</code>，點擊含詳情的紀錄可展開錯誤細節</p>
                         </div>
                     </header>
 
@@ -287,17 +296,34 @@
                             <button class="filter-btn" data-level="warn">WARN</button>
                             <button class="filter-btn" data-level="error">ERROR</button>
                         </div>
+                        <select id="logSourceFilter" class="source-select" aria-label="來源篩選">
+                            <option value="all">全部來源</option>
+                            <option value="bot">bot</option>
+                            <option value="cmd:settime">cmd:settime</option>
+                            <option value="gas">gas</option>
+                            <option value="http:notify">http:notify</option>
+                            <option value="http:auth">http:auth</option>
+                            <option value="http:server">http:server</option>
+                            <option value="desktop">desktop</option>
+                            <option value="process">process</option>
+                        </select>
                         <div class="search-wrap">
                             <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <circle cx="11" cy="11" r="8" />
                                 <line x1="21" y1="21" x2="16.65" y2="16.65" />
                             </svg>
-                            <input id="logSearch" type="search" class="search-input" placeholder="搜尋關鍵字或指令..." />
+                            <input id="logSearch" type="search" class="search-input" placeholder="搜尋關鍵字或錯誤碼..." />
                         </div>
                         <label class="checkbox-inline">
                             <input id="autoScrollToggle" type="checkbox" checked />
                             自動捲動
                         </label>
+                        <button id="btnOpenLogsFolder" class="btn btn-ghost btn-sm" title="開啟本機 logs/ 資料夾">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                            </svg>
+                            <span>資料夾</span>
+                        </button>
                         <button id="btnCopyLogs" class="btn btn-ghost btn-sm">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />

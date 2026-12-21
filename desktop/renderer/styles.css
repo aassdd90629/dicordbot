@@ -734,19 +734,80 @@ body {
     height: calc(100vh - 235px);
 }
 
-.log-line {
-    display: grid;
-    grid-template-columns: 72px 54px 1fr;
-    gap: 8px;
-    align-items: baseline;
-    padding: 3px 6px;
+.log-entry {
     border-radius: 6px;
-    word-break: break-word;
     transition: background 0.1s;
 }
 
-.log-line:hover {
-    background: rgba(255, 255, 255, 0.04);
+.log-entry:hover {
+    background: rgba(255, 255, 255, 0.035);
+}
+
+.log-entry.expandable {
+    cursor: pointer;
+}
+
+.log-line {
+    display: grid;
+    grid-template-columns: 68px 50px 88px 1fr;
+    gap: 8px;
+    align-items: baseline;
+    padding: 4px 6px;
+    word-break: break-word;
+}
+
+.log-source {
+    font-size: 10.5px;
+    color: #9ba6c4;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    padding: 0 5px;
+    border-radius: 4px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.log-msg-wrap {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.log-detail-hint {
+    font-size: 10px;
+    color: #7d88a8;
+    flex-shrink: 0;
+}
+
+.log-details {
+    margin: 2px 6px 6px 220px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #0e121b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #b7c2dc;
+    font-size: 11px;
+    white-space: pre-wrap;
+    word-break: break-all;
+}
+
+.source-select {
+    background: #0c0f17;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    padding: 7px 10px;
+    font-size: 12.5px;
+    font-family: var(--font-mono);
+    outline: none;
+    cursor: pointer;
+}
+
+.source-select:focus {
+    border-color: var(--primary);
 }
 
 .log-time {
@@ -1168,7 +1229,27 @@ input::placeholder {
     font-size: 13px;
     font-weight: 500;
     z-index: 100;
+    max-width: 460px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
     animation: toastSlide 0.2s ease-out;
+}
+
+.toast-link {
+    border: 1px solid rgba(255, 194, 196, 0.35);
+    background: rgba(224, 70, 75, 0.18);
+    color: #ffd6d8;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.toast-link:hover {
+    background: rgba(224, 70, 75, 0.3);
 }
 
 @keyframes toastSlide {

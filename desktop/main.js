@@ -3,6 +3,8 @@ const path = require('node:path');
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, shell } = require('electron');
 const { BotService } = require('../bot/service');
 const { readEnvConfig, writeEnvConfig, applyEnvToProcess } = require('../utils/envStore');
+const { defaultLogger } = require('../utils/logger');
+const { sendGasRequest } = require('../utils/discordErrors');
 const { createStatusIconPng } = require('./trayIcon');
 
 const DEFAULT_PREFS = {
@@ -30,7 +32,6 @@ function getEnvPath() {
         return path.join(__dirname, '..', '.env');
     }
 
-    // 攜帶版 exe 若同資料夾已放有 .env，優先讀取同層 .env
     const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
     if (portableDir) {
         const portableEnv = path.join(portableDir, '.env');
@@ -40,6 +41,25 @@ function getEnvPath() {
     }
 
     return path.join(app.getPath('userData'), '.env');
+}
+
+function getLogDir() {
+    if (!app.isPackaged) {
+        return path.join(__dirname, '..', 'logs');
+    }
+
+    const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+    if (portableDir) {
+        const portableLogs = path.join(portableDir, 'logs');
+        try {
+            fs.mkdirSync(portableLogs, { recursive: true });
+            return portableLogs;
+        } catch {
+            // 攜帶版目錄無寫入權限時退回 userData
+        }
+    }
+
+    return path.join(app.getPath('userData'), 'logs');
 }
 
 function getPrefsPath() {
@@ -54,7 +74,7 @@ function loadPrefs() {
             prefs = { ...DEFAULT_PREFS, ...parsed };
         }
     } catch (error) {
-        console.warn('[desktop] 讀取桌面偏好失敗，使用預設值:', error?.message || error);
+        defaultLogger.warn('desktop', '讀取桌面偏好失敗，已改用預設值。', { error });
         prefs = { ...DEFAULT_PREFS };
     }
     return prefs;
@@ -66,14 +86,13 @@ function savePrefs(nextPrefs) {
     fs.mkdirSync(path.dirname(prefsPath), { recursive: true });
     fs.writeFileSync(prefsPath, JSON.stringify(prefs, null, 2), 'utf8');
 
-    // 設定 Windows 登入自動啟動（打包後或開發模式下皆可嘗試設定）
     try {
         app.setLoginItemSettings({
             openAtLogin: Boolean(prefs.openAtLogin),
             args: ['--hidden'],
         });
     } catch (error) {
-        console.warn('[desktop] 設定開機自啟失敗:', error?.message || error);
+        defaultLogger.warn('desktop', '設定開機自啟失敗。', { error });
     }
 
     return prefs;
@@ -187,6 +206,12 @@ function createWindow(startHidden) {
 
     mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
+        defaultLogger.error('desktop', `桌面渲染程序異常結束：${details.reason}`, {
+            exitCode: details.exitCode,
+        });
+    });
+
     mainWindow.on('close', event => {
         if (!isQuitting && prefs.minimizeToTray) {
             event.preventDefault();
@@ -205,6 +230,17 @@ function registerIpcHandlers() {
     ipcMain.handle('bot:clearLogs', () => {
         botService.clearLogs();
         return { ok: true };
+    });
+
+    ipcMain.handle('logs:openFolder', async () => {
+        const logDir = defaultLogger.getLogDir();
+        fs.mkdirSync(logDir, { recursive: true });
+        const errMsg = await shell.openPath(logDir);
+        if (errMsg) {
+            defaultLogger.error('desktop', `無法開啟 Log 資料夾：${errMsg}`, { logDir });
+            return { ok: false, error: errMsg };
+        }
+        return { ok: true, logDir };
     });
 
     ipcMain.handle('bot:start', async () => {
@@ -246,39 +282,76 @@ function registerIpcHandlers() {
     ipcMain.handle('bot:testNotify', async (_event, payload) => {
         const status = botService.getStatus();
         if (!status.botReady) {
-            return { ok: false, error: '請先啟動並等待機器人上線後再測試通知。' };
+            const msg = '請先啟動並等待機器人上線後再測試通知。';
+            defaultLogger.warn('desktop', `快速測試通知中止：${msg}`);
+            return { ok: false, error: msg };
         }
 
         const secret = process.env.API_SECRET;
         if (!secret) {
-            return { ok: false, error: '請先在「環境設定」填入 API_SECRET。' };
+            const msg = '請先在「環境設定」填入 API_SECRET。';
+            defaultLogger.error('desktop', `快速測試通知失敗：${msg}`);
+            return { ok: false, error: msg };
         }
 
         try {
+            const isAsciiSecret = /^[\x20-\x7e]+$/.test(secret);
+            const headers = { 'Content-Type': 'application/json' };
+            const bodyPayload = {
+                message: payload?.message,
+                channelId: payload?.channelId || undefined,
+                roleId: payload?.roleId === '' ? null : payload?.roleId,
+            };
+
+            if (isAsciiSecret) {
+                headers['x-api-secret'] = secret;
+            } else {
+                // HTTP Header 不允許非 ASCII 字元（例如中文），自動改由 JSON body 傳遞並提醒更換
+                bodyPayload.secret = secret;
+                defaultLogger.warn(
+                    'desktop',
+                    '偵測到 API_SECRET 含有中文或非 ASCII 字元，已改由 JSON body 傳送；建議至「環境設定」改為純英數隨機密鑰。',
+                );
+            }
+
             const response = await fetch(`http://127.0.0.1:${status.port}/api/notify`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'x-api-secret': secret,
-                },
-                body: JSON.stringify({
-                    message: payload?.message,
-                    channelId: payload?.channelId || undefined,
-                    roleId: payload?.roleId === '' ? null : payload?.roleId,
-                }),
+                headers,
+                body: JSON.stringify(bodyPayload),
                 signal: AbortSignal.timeout(10_000),
             });
 
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
-                return { ok: false, error: data.error || `HTTP ${response.status}` };
+                const errMsg = data.error || `HTTP ${response.status}`;
+                defaultLogger.error('desktop', `快速測試通知失敗：${errMsg}`, {
+                    httpStatus: response.status,
+                    reqId: data.reqId,
+                    discordCode: data.discordCode,
+                });
+                return { ok: false, error: errMsg };
             }
 
-            botService.log('info', `[notify] 測試通知已送出至頻道 ${data.channelId}`);
+            defaultLogger.info('desktop', `快速測試通知已成功送出至頻道 ${data.channelId}`, {
+                reqId: data.reqId,
+                messageId: data.messageId,
+            });
             return { ok: true, data };
         } catch (error) {
-            return { ok: false, error: error?.message || String(error) };
+            const errMsg = error?.message || String(error);
+            defaultLogger.error('desktop', `快速測試通知連線失敗：${errMsg}`, { error });
+            return { ok: false, error: errMsg };
         }
+    });
+
+    ipcMain.handle('bot:testGas', async () => {
+        defaultLogger.info('desktop', '開始執行 GAS_URL 連線測試...');
+        return sendGasRequest({
+            user: 'DesktopConsole',
+            newName: '連線測試',
+            message: 'ping',
+            test: true,
+        });
     });
 
     ipcMain.handle('config:get', () => {
@@ -287,6 +360,7 @@ function registerIpcHandlers() {
             env: readEnvConfig(envPath),
             prefs: { ...prefs },
             envPath,
+            logDir: defaultLogger.getLogDir(),
             isPackaged: app.isPackaged,
             appVersion: app.getVersion(),
         };
@@ -297,10 +371,11 @@ function registerIpcHandlers() {
             const envPath = getEnvPath();
             const savedEnv = writeEnvConfig(envPath, payload?.env || {});
             const savedPrefs = savePrefs(payload?.prefs || {});
-            botService.log('info', `已儲存設定檔：${envPath}`);
+            defaultLogger.info('desktop', `已儲存設定檔：${envPath}`);
             sendToRenderer('bot:status', botService.getStatus());
             return { ok: true, env: savedEnv, prefs: savedPrefs };
         } catch (error) {
+            defaultLogger.error('desktop', `儲存設定檔失敗：${error?.message || error}`, { error });
             return { ok: false, error: error?.message || String(error) };
         }
     });
@@ -315,7 +390,16 @@ function registerIpcHandlers() {
     });
 }
 
-// 確保同時間只執行一個桌面 App 實例（避免雙開兩隻機器人）
+process.on('uncaughtException', error => {
+    defaultLogger.error('process', `桌面程序未捕獲例外：${error?.message || error}`, { error });
+});
+
+process.on('unhandledRejection', reason => {
+    defaultLogger.error('process', `桌面程序未處理 Promise 拒絕：${reason?.message || reason}`, {
+        error: reason instanceof Error ? reason : undefined,
+    });
+});
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
     app.quit();
@@ -325,6 +409,12 @@ if (!gotSingleInstanceLock) {
     });
 
     app.whenReady().then(async () => {
+        defaultLogger.configure({
+            logDir: getLogDir(),
+            maxEntries: 50,
+            enableFile: true,
+        });
+
         loadPrefs();
 
         const envPath = getEnvPath();
@@ -333,6 +423,7 @@ if (!gotSingleInstanceLock) {
 
         botService = new BotService({
             commandsDir: path.join(__dirname, '..', 'commands'),
+            logger: defaultLogger,
         });
 
         botService.on('status', status => {
@@ -361,7 +452,7 @@ if (!gotSingleInstanceLock) {
         if (prefs.autoStartBot && process.env.TOKEN) {
             botService.start().catch(() => {});
         } else if (!process.env.TOKEN) {
-            botService.log('warn', '尚未設定 TOKEN，請前往「環境設定」填入 Discord Bot Token。');
+            defaultLogger.warn('desktop', '尚未設定 TOKEN，請前往「環境設定」填入 Discord Bot Token。');
         }
     });
 

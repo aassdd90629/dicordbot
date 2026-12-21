@@ -4,9 +4,10 @@ const {
     recordChannelRename,
     formatRetryAfter,
 } = require('../utils/channelRateLimit');
+const { defaultLogger } = require('../utils/logger');
+const { describeDiscordError, sendGasRequest } = require('../utils/discordErrors');
 
 const MAX_CHANNEL_NAME_LENGTH = 100;
-const GAS_TIMEOUT_MS = 10_000;
 
 /**
  * 模擬 Discord 文字頻道名稱正規化（小寫、空白轉連字號），用於比對名稱是否實質相同。
@@ -31,39 +32,6 @@ function resolveTargetRole(guild, baseName, fallbackRole) {
     );
 
     return matchedRole || fallbackRole;
-}
-
-/**
- * 將紀錄非同步傳送至 Google Apps Script。
- * @param {{ user: string, newName: string, message: string, channelId: string }} payload
- */
-async function sendToGas(payload) {
-    const gasUrl = process.env.GAS_URL;
-    if (!gasUrl) {
-        console.warn('[settime] 未設定 GAS_URL，略過傳送至 Google Sheet。');
-        return;
-    }
-
-    const body = { ...payload };
-    if (process.env.API_SECRET) {
-        body.secret = process.env.API_SECRET;
-    }
-
-    try {
-        const response = await fetch(gasUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(GAS_TIMEOUT_MS),
-        });
-
-        if (!response.ok) {
-            const detail = await response.text().catch(() => '');
-            console.error(`[settime] 傳送到試算表失敗 (HTTP ${response.status}):`, detail.slice(0, 200));
-        }
-    } catch (error) {
-        console.error('[settime] 傳送到試算表失敗:', error);
-    }
 }
 
 module.exports = {
@@ -132,6 +100,11 @@ module.exports = {
 
         const rateLimit = checkChannelRenameLimit(channel.id);
         if (!rateLimit.allowed) {
+            defaultLogger.warn('cmd:settime', `頻道 #${channelName} 觸發本地 10 分鐘改名節流`, {
+                channelId: channel.id,
+                user: interaction.user.tag,
+                retryAfterMs: rateLimit.retryAfterMs,
+            });
             return interaction.reply({
                 content: `Discord 規定 10 分鐘內只能修改 2 次頻道名稱，請在 ${formatRetryAfter(rateLimit.retryAfterMs)} 後再試。`,
                 flags: MessageFlags.Ephemeral,
@@ -149,25 +122,43 @@ module.exports = {
                 allowedMentions: { roles: [role.id] },
             });
 
-            void sendToGas({
+            defaultLogger.info('cmd:settime', `頻道 #${channelName} 已更名為 #${newName}`, {
+                channelId: channel.id,
+                roleId: role.id,
+                user: interaction.user.tag,
+            });
+
+            void sendGasRequest({
                 user: interaction.user.tag,
                 newName: baseName,
                 message: trimmedMessage,
                 channelId: channel.id,
             });
         } catch (error) {
-            console.error('[settime] 執行失敗:', error);
+            const diag = describeDiscordError(error);
+            defaultLogger.error('cmd:settime', `修改頻道名稱失敗：${diag.friendlyMessage}`, {
+                channelId: channel.id,
+                oldName: channelName,
+                newName,
+                discordCode: diag.discordCode,
+                httpStatus: diag.httpStatus,
+                error,
+            });
 
             const errorMessage =
                 error?.status === 429
                     ? 'Discord 規定 10 分鐘內只能修改 2 次頻道名稱，請稍後再試。'
-                    : '執行指令時發生錯誤，請檢查機器人是否有「管理頻道」權限。';
+                    : `執行指令時發生錯誤：${diag.friendlyMessage}`;
 
             await interaction.deleteReply().catch(() => {});
             await interaction.followUp({
                 content: errorMessage,
                 flags: MessageFlags.Ephemeral,
-            }).catch(followUpErr => console.error('[settime] 錯誤回覆失敗:', followUpErr));
+            }).catch(followUpErr => {
+                defaultLogger.error('cmd:settime', `錯誤回覆失敗：${followUpErr?.message || followUpErr}`, {
+                    error: followUpErr,
+                });
+            });
         }
     },
 

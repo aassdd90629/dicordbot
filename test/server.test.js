@@ -1,6 +1,7 @@
 const { describe, it, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../server/app');
+const { defaultLogger } = require('../utils/logger');
 
 async function startTestServer(client) {
     const app = createApp(client);
@@ -105,11 +106,10 @@ describe('Express server & GAS notify API', () => {
 
             assert.equal(res.status, 200);
             const data = await res.json();
-            assert.deepEqual(data, {
-                ok: true,
-                channelId: '111111111111111111',
-                messageId: 'msg-001',
-            });
+            assert.equal(data.ok, true);
+            assert.equal(data.channelId, '111111111111111111');
+            assert.equal(data.messageId, 'msg-001');
+            assert.match(data.reqId, /^n_[0-9a-f]{6}$/);
 
             assert.equal(sentPayloads.length, 1);
             assert.equal(
@@ -160,6 +160,50 @@ describe('Express server & GAS notify API', () => {
             assert.equal(sentPayloads[0].id, '333333333333333333');
             assert.equal(sentPayloads[0].payload.content, '純文字公告');
             assert.deepEqual(sentPayloads[0].payload.allowedMentions, { parse: [] });
+        } finally {
+            await close();
+        }
+    });
+
+    it('POST /api/notify 在 Discord 權限不足時回傳具體錯誤碼並寫入錯誤日誌', async () => {
+        defaultLogger.clearLogs();
+        const mockClient = {
+            isReady: () => true,
+            channels: {
+                fetch: async () => ({
+                    isTextBased: () => true,
+                    send: async () => {
+                        const err = new Error('Missing Permissions');
+                        err.code = 50013;
+                        err.status = 403;
+                        throw err;
+                    },
+                }),
+            },
+        };
+
+        const { baseUrl, close } = await startTestServer(mockClient);
+
+        try {
+            const res = await fetch(`${baseUrl}/api/notify`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-secret': 'test-secret-123',
+                },
+                body: JSON.stringify({ message: '權限測試' }),
+            });
+
+            assert.equal(res.status, 502);
+            const data = await res.json();
+            assert.equal(data.ok, false);
+            assert.equal(data.discordCode, 50013);
+            assert.match(data.error, /權限不足/);
+
+            const errLogs = defaultLogger.getErrorLogs();
+            assert.equal(errLogs.length, 1);
+            assert.equal(errLogs[0].source, 'http:notify');
+            assert.equal(errLogs[0].meta.discordCode, 50013);
         } finally {
             await close();
         }

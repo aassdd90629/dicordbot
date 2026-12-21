@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { defaultLogger } = require('../../utils/logger');
 
 /**
  * 以定時雜湊比對兩個字串，避免時序攻擊並兼容不同長度輸入。
@@ -45,12 +46,19 @@ function extractSecret(req) {
 function verifyApiSecret(req, res, next) {
     const expectedSecret = process.env.API_SECRET;
     if (!expectedSecret) {
-        console.error('[auth] 伺服器未設定 API_SECRET 環境變數');
+        defaultLogger.error('http:auth', '伺服器未設定 API_SECRET 環境變數，已拒絕請求。', {
+            path: req.originalUrl,
+        });
         return res.status(500).json({ ok: false, error: 'Server API_SECRET is not configured' });
     }
 
     const providedSecret = extractSecret(req);
     if (!providedSecret || !safeEqual(providedSecret, expectedSecret)) {
+        defaultLogger.warn('http:auth', 'API_SECRET 驗證失敗，已拒絕未授權請求。', {
+            path: req.originalUrl,
+            hasSecret: Boolean(providedSecret),
+            ip: req.ip,
+        });
         return res.status(401).json({ ok: false, error: 'Unauthorized' });
     }
 
