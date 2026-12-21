@@ -331,9 +331,15 @@ function renderLogs() {
     }
 }
 
+function formatAppVersion(version) {
+    const match = String(version || '').trim().match(/^(\d+)\.(\d+)\.(\d+)/);
+    if (!match) return `v${version}`;
+    return Number(match[3]) === 0 ? `v${match[1]}.${match[2]}` : `v${match[1]}.${match[2]}.${match[3]}`;
+}
+
 async function loadConfig() {
     const config = await window.botApi.getConfig();
-    el.appVersion.textContent = `v${config.appVersion}`;
+    el.appVersion.textContent = formatAppVersion(config.appVersion);
     el.envPathDisplay.textContent = config.envPath;
     el.envPathDisplay.title = config.envPath;
 

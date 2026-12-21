@@ -10,7 +10,9 @@
     "start": "node index.js",
     "dev": "node --watch index.js",
     "desktop": "electron desktop/main.js",
-    "build:win": "electron-builder --win portable",
+    "build:win": "node scripts/buildWin.js --bump=minor",
+    "build:win:major": "node scripts/buildWin.js --bump=major",
+    "build:win:same": "node scripts/buildWin.js --bump=none",
     "deploy": "node deploy-commands.js",
     "lint": "eslint .",
     "test": "node --test"

@@ -71,9 +71,11 @@ cp .env.example .env
 
 ### 3. 常用指令
 ```bash
-npm run desktop    # 啟動 Electron 桌面控制台（開發模式）
-npm run build:win  # 打包成 Windows 攜帶版 .exe（輸出於 dist/）
-npm run deploy     # 註冊斜線指令至指定伺服器
+npm run desktop         # 啟動 Electron 桌面控制台（開發模式）
+npm run build:win       # 自動升版（1.0 → 1.1 → 1.2）並打包 Windows 攜帶版 .exe（輸出於 dist/）
+npm run build:win:major # 升大版（1.x → 2.0）並打包
+npm run build:win:same  # 維持目前版本號重新打包
+npm run deploy          # 註冊斜線指令至指定伺服器
 npm start          # 純命令列模式啟動（適合伺服器／雲端／pm2）
 npm run dev        # 純命令列開發模式（檔案變更自動重啟）
 npm run lint       # 執行 ESLint 檢查
