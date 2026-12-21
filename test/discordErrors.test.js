@@ -61,4 +61,24 @@ describe('utils/discordErrors', () => {
         assert.equal(logger.getLogs().length, 1);
         assert.equal(logger.getLogs()[0].level, 'info');
     });
+
+    it('sendGasRequest 偵測 GAS 回傳 HTTP 200 但 JSON success=false 的業務錯誤', async () => {
+        const logger = createLogger({ enableFile: false, enableConsole: false });
+        global.fetch = async () => ({
+            ok: true,
+            status: 200,
+            headers: { get: () => 'application/json' },
+            text: async () => JSON.stringify({ success: false, message: '找不到工作表 6/4' }),
+        });
+
+        const res = await sendGasRequest(
+            { newName: '炎魔', message: '0604 2100' },
+            { gasUrl: 'https://example.test/gas', logger },
+        );
+
+        assert.equal(res.ok, false);
+        assert.equal(res.error, '找不到工作表 6/4');
+        assert.equal(logger.getErrorLogs().length, 1);
+        assert.match(logger.getErrorLogs()[0].message, /找不到工作表 6\/4/);
+    });
 });

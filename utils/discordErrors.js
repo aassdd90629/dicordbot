@@ -110,12 +110,50 @@ async function sendGasRequest(payload, options = {}) {
             return { ok: false, status: response.status, durationMs, error: msg, bodyPreview: preview };
         }
 
-        logger.info('gas', `GAS 請求成功（HTTP ${response.status}，耗時 ${durationMs}ms）`, {
-            httpStatus: response.status,
-            durationMs,
-        });
+        // GAS 的 catch 或邏輯錯誤通常回傳 HTTP 200 + { success: false, message: "..." }
+        let parsedJson = null;
+        try {
+            parsedJson = text ? JSON.parse(text) : null;
+        } catch {
+            // 非 JSON 純文字回應仍視為成功
+        }
 
-        return { ok: true, status: response.status, durationMs, contentType, bodyPreview: preview };
+        if (parsedJson && (parsedJson.success === false || parsedJson.ok === false)) {
+            const gasErr = parsedJson.message || parsedJson.error || 'GAS 回報執行失敗';
+            logger.error('gas', `GAS 處理失敗：${gasErr}`, {
+                httpStatus: response.status,
+                durationMs,
+                gasResponse: parsedJson,
+            });
+            return {
+                ok: false,
+                status: response.status,
+                durationMs,
+                error: gasErr,
+                bodyPreview: preview,
+            };
+        }
+
+        const gasMessage = parsedJson?.message || '';
+        logger.info(
+            'gas',
+            gasMessage
+                ? `GAS 執行成功：${gasMessage}（耗時 ${durationMs}ms）`
+                : `GAS 請求成功（HTTP ${response.status}，耗時 ${durationMs}ms）`,
+            {
+                httpStatus: response.status,
+                durationMs,
+            },
+        );
+
+        return {
+            ok: true,
+            status: response.status,
+            durationMs,
+            contentType,
+            gasMessage,
+            bodyPreview: preview,
+        };
     } catch (error) {
         const durationMs = Date.now() - startTime;
         const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';

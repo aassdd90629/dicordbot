@@ -459,7 +459,8 @@ function bindEvents() {
             if (!res.ok) {
                 showToast(`GAS 測試失敗：${res.error}`, 'error');
             } else {
-                showToast(`GAS 連線成功（HTTP ${res.status}，${res.durationMs}ms）！`, 'success');
+                const detail = res.gasMessage || `HTTP ${res.status}，${res.durationMs}ms`;
+                showToast(`GAS 連線成功：${detail}`, 'success');
             }
         } finally {
             el.btnTestGas.disabled = false;
