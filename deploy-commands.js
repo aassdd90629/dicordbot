@@ -31,49 +31,53 @@ function resolveGuildIds(env = process.env) {
     return [...new Set(ids)];
 }
 
-async function deployCommands() {
-    const token = process.env.TOKEN;
-    const clientId = process.env.CLIENT_ID;
-    const guildIds = resolveGuildIds(process.env);
+/**
+ * 註冊所有斜線指令至目標伺服器。
+ * @param {{ env?: NodeJS.ProcessEnv, commandsDir?: string, logger?: (msg: string) => void }} [options]
+ * @returns {Promise<{ commandCount: number, guildIds: string[] }>}
+ */
+async function deployCommands(options = {}) {
+    const env = options.env || process.env;
+    const logger = options.logger || console.log;
+
+    const token = env.TOKEN?.trim();
+    const clientId = env.CLIENT_ID?.trim();
+    const guildIds = resolveGuildIds(env);
 
     if (!token) {
-        console.error('錯誤：找不到環境變數 TOKEN');
-        process.exit(1);
+        throw new Error('找不到環境變數 TOKEN');
     }
 
     if (!clientId) {
-        console.error('錯誤：找不到環境變數 CLIENT_ID');
-        process.exit(1);
+        throw new Error('找不到環境變數 CLIENT_ID');
     }
 
     if (guildIds.length === 0) {
-        console.error('錯誤：未設定任何伺服器 ID（請在 .env 設定 GUILD_IDS）');
-        process.exit(1);
+        throw new Error('未設定任何伺服器 ID（請在 .env 設定 GUILD_IDS）');
     }
 
-    const commands = loadCommands().map(command => command.data.toJSON());
+    const commands = loadCommands(options.commandsDir).map(command => command.data.toJSON());
     const rest = new REST({ version: '10' }).setToken(token);
 
-    try {
-        console.log(`正在向 ${guildIds.length} 個伺服器更新 ${commands.length} 個斜線指令...`);
+    logger(`正在向 ${guildIds.length} 個伺服器更新 ${commands.length} 個斜線指令...`);
 
-        for (const guildId of guildIds) {
-            await rest.put(
-                Routes.applicationGuildCommands(clientId, guildId),
-                { body: commands },
-            );
-            console.log(`已成功註冊指令至伺服器：${guildId}`);
-        }
-
-        console.log('所有伺服器指令註冊完成！');
-    } catch (error) {
-        console.error('註冊斜線指令失敗：', error);
-        process.exit(1);
+    for (const guildId of guildIds) {
+        await rest.put(
+            Routes.applicationGuildCommands(clientId, guildId),
+            { body: commands },
+        );
+        logger(`已成功註冊指令至伺服器：${guildId}`);
     }
+
+    logger('所有伺服器指令註冊完成！');
+    return { commandCount: commands.length, guildIds };
 }
 
 if (require.main === module) {
-    deployCommands();
+    deployCommands().catch(error => {
+        console.error('註冊斜線指令失敗：', error?.message || error);
+        process.exit(1);
+    });
 }
 
 module.exports = { resolveGuildIds, deployCommands };

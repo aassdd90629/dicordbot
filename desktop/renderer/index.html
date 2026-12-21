@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+    <title>Discord Bot 控制台</title>
+    <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+    <div class="window-frame">
+        <!-- 整合式頂部標題列（可拖曳視窗，右側留給 Windows 原生縮放/關閉鈕） -->
+        <header class="titlebar">
+            <div class="titlebar-left">
+                <span class="titlebar-logo" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="11" width="18" height="10" rx="2" />
+                        <circle cx="9" cy="16" r="1.2" fill="currentColor" stroke="none" />
+                        <circle cx="15" cy="16" r="1.2" fill="currentColor" stroke="none" />
+                        <path d="M12 7V4" />
+                        <circle cx="12" cy="3" r="1.2" />
+                    </svg>
+                </span>
+                <span class="titlebar-title">Discord Bot Console</span>
+                <span id="appVersion" class="version-pill">v1.0.0</span>
+            </div>
+            <div class="titlebar-right">
+                <div class="titlebar-status-pill" id="titlebarStatusPill">
+                    <span id="titlebarStatusDot" class="status-dot stopped"></span>
+                    <span id="titlebarStatusText">已停止</span>
+                </div>
+            </div>
+        </header>
+
+        <div class="app-shell">
+            <aside class="sidebar">
+                <div class="sidebar-section-label">工作區</div>
+                <nav class="nav" aria-label="主導覽">
+                    <button class="nav-item active" data-view="dashboard">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="7" height="9" rx="1.5" />
+                            <rect x="14" y="3" width="7" height="5" rx="1.5" />
+                            <rect x="14" y="12" width="7" height="9" rx="1.5" />
+                            <rect x="3" y="16" width="7" height="5" rx="1.5" />
+                        </svg>
+                        <span>總覽面板</span>
+                        <kbd class="kbd">^1</kbd>
+                    </button>
+                    <button class="nav-item" data-view="logs">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="4 17 10 11 4 5" />
+                            <line x1="12" y1="19" x2="20" y2="19" />
+                        </svg>
+                        <span>即時日誌</span>
+                        <span id="logCountBadge" class="badge">0</span>
+                    </button>
+                    <button class="nav-item" data-view="settings">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="4" y1="21" x2="4" y2="14" />
+                            <line x1="4" y1="10" x2="4" y2="3" />
+                            <line x1="12" y1="21" x2="12" y2="12" />
+                            <line x1="12" y1="8" x2="12" y2="3" />
+                            <line x1="20" y1="21" x2="20" y2="16" />
+                            <line x1="20" y1="12" x2="20" y2="3" />
+                            <line x1="1" y1="14" x2="7" y2="14" />
+                            <line x1="9" y1="8" x2="15" y2="8" />
+                            <line x1="17" y1="16" x2="23" y2="16" />
+                        </svg>
+                        <span>環境設定</span>
+                        <span id="unsavedNavDot" class="unsaved-dot hidden" title="尚有未儲存的設定"></span>
+                    </button>
+                </nav>
+
+                <div class="sidebar-footer">
+                    <div class="bot-profile-card">
+                        <div class="bot-avatar" id="sidebarAvatar">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M12 8V4H8" />
+                                <rect width="16" height="12" x="4" y="8" rx="2" />
+                                <path d="M2 14h2" />
+                                <path d="M20 14h2" />
+                                <path d="M15 13v2" />
+                                <path d="M9 13v2" />
+                            </svg>
+                            <span id="sidebarStatusDot" class="avatar-dot stopped"></span>
+                        </div>
+                        <div class="mini-status-text">
+                            <strong id="sidebarBotTag">尚未連線</strong>
+                            <small id="sidebarStatusLabel" class="muted">已停止</small>
+                        </div>
+                    </div>
+
+                    <button id="openHealthBtn" class="btn btn-ghost btn-sm btn-full" title="於瀏覽器開啟 /health 健康檢查">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                            <polyline points="15 3 21 3 21 9" />
+                            <line x1="10" y1="14" x2="21" y2="3" />
+                        </svg>
+                        <span>開啟 /health</span>
+                    </button>
+                </div>
+            </aside>
+
+            <main class="content">
+                <!-- 總覽面板 -->
+                <section id="view-dashboard" class="view active">
+                    <header class="page-header">
+                        <div>
+                            <h2>機器人總覽</h2>
+                            <p class="muted">即時掌握 Discord Gateway 連線、斜線指令與 Google Apps Script 整合狀態</p>
+                        </div>
+                    </header>
+
+                    <div id="heroCard" class="hero-card" data-status="stopped">
+                        <div class="hero-glow" aria-hidden="true"></div>
+                        <div class="hero-status">
+                            <div class="status-ring-wrap">
+                                <span id="heroStatusDot" class="status-dot large stopped"></span>
+                            </div>
+                            <div class="hero-copy">
+                                <div class="hero-title-row">
+                                    <h3 id="heroStatusTitle">機器人已停止</h3>
+                                    <span id="heroBotTag" class="pill">未登入</span>
+                                </div>
+                                <p id="heroSubtext" class="muted">點擊右側「啟動」開始連線至 Discord 與本地 HTTP 伺服器。</p>
+                            </div>
+                        </div>
+
+                        <div class="action-bar">
+                            <button id="btnStart" class="btn btn-success">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                                <span>啟動</span>
+                            </button>
+                            <button id="btnStop" class="btn btn-danger" disabled>
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+                                <span>停止</span>
+                            </button>
+                            <button id="btnRestart" class="btn btn-secondary">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                                    <path d="M21 3v5h-5" />
+                                </svg>
+                                <span>重啟</span>
+                            </button>
+                            <button id="btnDeploy" class="btn btn-primary">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                    <polyline points="17 8 12 3 7 8" />
+                                    <line x1="12" y1="3" x2="12" y2="15" />
+                                </svg>
+                                <span>註冊斜線指令</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="errorBanner" class="alert-error hidden"></div>
+
+                    <div class="metrics-grid">
+                        <div class="metric-card">
+                            <div class="metric-top">
+                                <span class="metric-label">連續運作時間</span>
+                                <span class="metric-icon tone-emerald">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10" />
+                                        <polyline points="12 6 12 12 16 14" />
+                                    </svg>
+                                </span>
+                            </div>
+                            <strong id="metricUptime" class="metric-value">--:--:--</strong>
+                            <span class="metric-hint">本機常駐・零休眠</span>
+                        </div>
+
+                        <div class="metric-card">
+                            <div class="metric-top">
+                                <span class="metric-label">已加入伺服器</span>
+                                <span class="metric-icon tone-indigo">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <rect x="2" y="3" width="20" height="8" rx="2" />
+                                        <rect x="2" y="13" width="20" height="8" rx="2" />
+                                        <line x1="6" y1="7" x2="6.01" y2="7" />
+                                        <line x1="6" y1="17" x2="6.01" y2="17" />
+                                    </svg>
+                                </span>
+                            </div>
+                            <strong id="metricGuilds" class="metric-value">0</strong>
+                            <span class="metric-hint">Discord Guilds</span>
+                        </div>
+
+                        <div class="metric-card">
+                            <div class="metric-top">
+                                <span class="metric-label">HTTP 監聽埠號</span>
+                                <span class="metric-icon tone-sky">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <circle cx="12" cy="12" r="10" />
+                                        <line x1="2" y1="12" x2="22" y2="12" />
+                                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                                    </svg>
+                                </span>
+                            </div>
+                            <strong id="metricPort" class="metric-value">:3000</strong>
+                            <span id="metricHealthHint" class="metric-hint">/health 與 /api/notify</span>
+                        </div>
+
+                        <div class="metric-card">
+                            <div class="metric-top">
+                                <span class="metric-label">GAS 整合狀態</span>
+                                <span class="metric-icon tone-violet">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                                    </svg>
+                                </span>
+                            </div>
+                            <strong id="metricGas" class="metric-value">未設定</strong>
+                            <span id="metricNotifyHint" class="metric-hint">反向通知：未設定</span>
+                        </div>
+                    </div>
+
+                    <div class="two-col">
+                        <div class="panel">
+                            <div class="panel-header">
+                                <div class="panel-title-group">
+                                    <h4>已載入斜線指令</h4>
+                                    <span id="metricCommands" class="badge">0</span>
+                                </div>
+                            </div>
+                            <ul id="commandList" class="command-list">
+                                <li class="empty-state">啟動機器人後將顯示已載入的斜線指令。</li>
+                            </ul>
+
+                            <div class="divider"></div>
+
+                            <div class="panel-header">
+                                <div class="panel-title-group">
+                                    <h4>快速測試通知</h4>
+                                    <code class="endpoint-chip">POST /api/notify</code>
+                                </div>
+                            </div>
+                            <form id="testNotifyForm" class="stack-form">
+                                <input
+                                    id="testNotifyMessage"
+                                    type="text"
+                                    placeholder="輸入測試訊息，例如：炎魔將於 5 分鐘後重生！"
+                                    maxlength="1900"
+                                    required
+                                />
+                                <div class="inline-inputs">
+                                    <input id="testNotifyChannel" type="text" placeholder="頻道 ID（留空用預設）" />
+                                    <input id="testNotifyRole" type="text" placeholder="身分組 ID（留空用預設）" />
+                                </div>
+                                <button id="btnTestNotify" type="submit" class="btn btn-secondary">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                        <line x1="22" y1="2" x2="11" y2="13" />
+                                        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+                                    </svg>
+                                    <span>發送測試通知</span>
+                                </button>
+                            </form>
+                        </div>
+
+                        <div class="panel">
+                            <div class="panel-header">
+                                <div class="panel-title-group">
+                                    <h4>近期活動日誌</h4>
+                                    <span class="live-chip"><span class="live-dot"></span>LIVE</span>
+                                </div>
+                                <button id="jumpToLogsBtn" class="btn btn-ghost btn-sm">查看全部 →</button>
+                            </div>
+                            <div id="recentLogs" class="log-preview"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 即時日誌 -->
+                <section id="view-logs" class="view">
+                    <header class="page-header">
+                        <div>
+                            <h2>即時日誌</h2>
+                            <p class="muted">即時追蹤斜線指令執行、HTTP 狀態與錯誤紀錄（保留最近 500 筆）</p>
+                        </div>
+                    </header>
+
+                    <div class="log-toolbar">
+                        <div class="filter-group" role="group" aria-label="日誌層級篩選">
+                            <button class="filter-btn active" data-level="all">全部</button>
+                            <button class="filter-btn" data-level="info">INFO</button>
+                            <button class="filter-btn" data-level="warn">WARN</button>
+                            <button class="filter-btn" data-level="error">ERROR</button>
+                        </div>
+                        <div class="search-wrap">
+                            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8" />
+                                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                            </svg>
+                            <input id="logSearch" type="search" class="search-input" placeholder="搜尋關鍵字或指令..." />
+                        </div>
+                        <label class="checkbox-inline">
+                            <input id="autoScrollToggle" type="checkbox" checked />
+                            自動捲動
+                        </label>
+                        <button id="btnCopyLogs" class="btn btn-ghost btn-sm">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                            </svg>
+                            <span>複製</span>
+                        </button>
+                        <button id="btnClearLogs" class="btn btn-ghost btn-sm">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                            </svg>
+                            <span>清除</span>
+                        </button>
+                    </div>
+
+                    <div id="fullLogs" class="log-console"></div>
+                </section>
+
+                <!-- 環境設定 -->
+                <section id="view-settings" class="view">
+                    <header class="page-header">
+                        <div>
+                            <h2>環境設定</h2>
+                            <p class="muted">設定會安全寫入本機 <code>.env</code>（保留既有註解），支援 <code>Ctrl+S</code> 快速儲存</p>
+                        </div>
+                    </header>
+
+                    <form id="settingsForm" class="settings-layout">
+                        <div class="panel">
+                            <div class="panel-header">
+                                <div class="panel-title-group">
+                                    <h4>Discord 與 GAS 連線設定</h4>
+                                </div>
+                                <code id="envPathDisplay" class="path-chip">.env</code>
+                            </div>
+
+                            <div class="form-grid">
+                                <div class="field full">
+                                    <label for="env-TOKEN">Discord Bot Token <code>TOKEN</code></label>
+                                    <div class="secret-input">
+                                        <input id="env-TOKEN" name="TOKEN" type="password" autocomplete="off" placeholder="貼上 Discord Bot Token" />
+                                        <button type="button" class="btn btn-ghost btn-sm toggle-secret" data-target="env-TOKEN">顯示</button>
+                                    </div>
+                                </div>
+
+                                <div class="field">
+                                    <label for="env-CLIENT_ID">Application ID <code>CLIENT_ID</code></label>
+                                    <input id="env-CLIENT_ID" name="CLIENT_ID" type="text" placeholder="例如：123456789012345678" />
+                                </div>
+
+                                <div class="field">
+                                    <label for="env-PORT">HTTP 監聽埠號 <code>PORT</code></label>
+                                    <input id="env-PORT" name="PORT" type="number" min="1" max="65535" placeholder="3000" />
+                                </div>
+
+                                <div class="field full">
+                                    <label for="env-GUILD_IDS">伺服器 ID 清單 <code>GUILD_IDS</code><span class="field-note">多個請以逗號分隔</span></label>
+                                    <input id="env-GUILD_IDS" name="GUILD_IDS" type="text" placeholder="123456789012345678,987654321098765432" />
+                                </div>
+
+                                <div class="field full">
+                                    <label for="env-GAS_URL">Google Apps Script URL <code>GAS_URL</code></label>
+                                    <input id="env-GAS_URL" name="GAS_URL" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+                                </div>
+
+                                <div class="field full">
+                                    <label for="env-API_SECRET">API 驗證密鑰 <code>API_SECRET</code></label>
+                                    <div class="secret-input">
+                                        <input id="env-API_SECRET" name="API_SECRET" type="password" autocomplete="off" placeholder="與 GAS 共用的驗證密鑰" />
+                                        <button type="button" class="btn btn-ghost btn-sm toggle-secret" data-target="env-API_SECRET">顯示</button>
+                                    </div>
+                                </div>
+
+                                <div class="field">
+                                    <label for="env-NOTIFY_CHANNEL_ID">預設通知頻道 <code>NOTIFY_CHANNEL_ID</code></label>
+                                    <input id="env-NOTIFY_CHANNEL_ID" name="NOTIFY_CHANNEL_ID" type="text" placeholder="Discord 頻道 ID" />
+                                </div>
+
+                                <div class="field">
+                                    <label for="env-NOTIFY_ROLE_ID">預設標記身分組 <code>NOTIFY_ROLE_ID</code></label>
+                                    <input id="env-NOTIFY_ROLE_ID" name="NOTIFY_ROLE_ID" type="text" placeholder="Discord 身分組 ID" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="panel">
+                            <div class="panel-header">
+                                <h4>桌面常駐行為</h4>
+                            </div>
+                            <div class="toggle-list">
+                                <label class="toggle-row">
+                                    <div>
+                                        <strong>開啟程式時自動啟動機器人</strong>
+                                        <small class="muted">開啟控制台後自動連線 Discord 與本地 HTTP 伺服器</small>
+                                    </div>
+                                    <span class="switch">
+                                        <input id="pref-autoStartBot" type="checkbox" />
+                                        <span class="switch-slider"></span>
+                                    </span>
+                                </label>
+
+                                <label class="toggle-row">
+                                    <div>
+                                        <strong>關閉視窗時縮小到系統匣</strong>
+                                        <small class="muted">點右上角 X 不會中斷機器人，可從右下角系統匣右鍵完全離開</small>
+                                    </div>
+                                    <span class="switch">
+                                        <input id="pref-minimizeToTray" type="checkbox" />
+                                        <span class="switch-slider"></span>
+                                    </span>
+                                </label>
+
+                                <label class="toggle-row">
+                                    <div>
+                                        <strong>Windows 登入時自動啟動（背景常駐）</strong>
+                                        <small class="muted">電腦重開機後自動於背景啟動並縮在系統匣</small>
+                                    </div>
+                                    <span class="switch">
+                                        <input id="pref-openAtLogin" type="checkbox" />
+                                        <span class="switch-slider"></span>
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="settings-footer-bar">
+                            <span id="dirtyHint" class="dirty-hint hidden">
+                                <span class="unsaved-dot"></span>
+                                尚有未儲存的變更
+                            </span>
+                            <div class="settings-actions">
+                                <button type="submit" class="btn btn-primary">儲存設定</button>
+                                <button id="btnSaveAndRestart" type="button" class="btn btn-success">儲存並重啟機器人</button>
+                            </div>
+                        </div>
+                    </form>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <script src="./app.js"></script>
+</body>
+</html>
