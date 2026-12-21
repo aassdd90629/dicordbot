@@ -1,11 +1,55 @@
 {
   "name": "discordbot",
   "version": "1.0.0",
-  "description": "",
+  "description": "Discord 時間管理機器人與 Windows 桌面控制台",
   "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "node --watch index.js",
+    "desktop": "electron desktop/main.js",
+    "build:win": "node scripts/buildWin.js --bump=minor",
+    "build:win:major": "node scripts/buildWin.js --bump=major",
+    "build:win:same": "node scripts/buildWin.js --bump=none",
+    "deploy": "node deploy-commands.js",
+    "lint": "eslint .",
+    "test": "node --test"
+  },
+  "build": {
+    "appId": "com.dicordbot.desktop",
+    "productName": "DiscordBotConsole",
+    "extraMetadata": {
+      "main": "desktop/main.js"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "bot/**/*",
+      "commands/**/*",
+      "desktop/**/*",
+      "server/**/*",
+      "utils/**/*",
+      "deploy-commands.js",
+      "index.js",
+      "package.json",
+      "!notes/**/*",
+      "!test/**/*",
+      "!.env"
+    ],
+    "win": {
+      "icon": "desktop/assets/icon.png",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    }
   },
   "author": "",
   "license": "ISC",
@@ -16,6 +60,8 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.39.2"
   }
 }

@@ -1,5 +1,5 @@
 const { SlashCommandBuilder } = require('discord.js');
-// 在這裡新增指令
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('hello')

@@ -1,84 +1,167 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags } = require('discord.js');
+const {
+    checkChannelRenameLimit,
+    recordChannelRename,
+    formatRetryAfter,
+} = require('../utils/channelRateLimit');
+const { defaultLogger } = require('../utils/logger');
+const { describeDiscordError, sendGasRequest } = require('../utils/discordErrors');
+
+const MAX_CHANNEL_NAME_LENGTH = 100;
+
+/**
+ * 模擬 Discord 文字頻道名稱正規化（小寫、空白轉連字號），用於比對名稱是否實質相同。
+ * @param {string} name
+ * @returns {string}
+ */
+function normalizeChannelName(name) {
+    return name.trim().toLowerCase().replace(/\s+/g, '-').replace(/-+/g, '-');
+}
+
+/**
+ * 優先依頻道 "-" 前方的名稱精確比對身分組（不分大小寫、排除 @everyone），
+ * 若找不到則退回使用者於 target_role 指定的身分組。
+ * @param {import('discord.js').Guild} guild
+ * @param {string} baseName
+ * @param {import('discord.js').Role | import('discord.js').APIRole | null} fallbackRole
+ */
+function resolveTargetRole(guild, baseName, fallbackRole) {
+    const normalizedBase = baseName.trim().toLowerCase();
+    const matchedRole = guild.roles.cache.find(
+        role => role.id !== guild.id && role.name.trim().toLowerCase() === normalizedBase,
+    );
+
+    return matchedRole || fallbackRole;
+}
 
 module.exports = {
     data: new SlashCommandBuilder()
         .setName('settime')
-        .setDescription('依照當前頻道名稱前綴標記身分組並修改頻道名稱。機器人每10分鐘只能改2次該頻道，切勿重複修改。')
+        .setDescription('依照當前頻道去標記身分組並修改時間（每 10 分鐘最多修改 2 次）')
         .addStringOption(option =>
-            option.setName('message')
-                .setDescription('要發送的訊息內容')
-                .setRequired(true)
+            option
+                .setName('message')
+                .setDescription('要發送的訊息或時間內容')
+                .setRequired(true),
+        )
+        .addRoleOption(option =>
+            option
+                .setName('target_role')
+                .setDescription('自動比對不到身分組時要標記的備用身分組')
+                .setRequired(true),
         ),
-    async execute(interaction) {
-        const messageText = interaction.options.getString('message');
 
-        // 驗證訊息格式是否為 MMDD-HHMM (例如 0604-2100)
-        const timePattern = /^\d{4}-\d{4}$/;
-        if (!timePattern.test(messageText)) {
-            return await interaction.reply({ content: '訊息格式錯誤！請使用 MMDD-HHMM 格式（例如：`0604-2100`）。', ephemeral: true });
+    async execute(interaction) {
+        if (!interaction.inGuild() || !interaction.guild || !interaction.channel) {
+            return interaction.reply({
+                content: '此指令只能在伺服器頻道中使用。',
+                flags: MessageFlags.Ephemeral,
+            });
+        }
+
+        const trimmedMessage = interaction.options.getString('message', true).trim();
+        if (!trimmedMessage) {
+            return interaction.reply({
+                content: '訊息內容不可為空白。',
+                flags: MessageFlags.Ephemeral,
+            });
         }
 
         const channel = interaction.channel;
-        if (!channel || !channel.isTextBased()) {
-            return await interaction.reply({ content: '此指令只能在文字頻道中使用。', ephemeral: true });
+        const channelName = channel.name;
+        const baseName = channelName.split('-')[0];
+        const newName = `${baseName}-${trimmedMessage}`;
+
+        if (newName.length > MAX_CHANNEL_NAME_LENGTH) {
+            return interaction.reply({
+                content: `新頻道名稱超過 Discord 上限（${MAX_CHANNEL_NAME_LENGTH} 字元），請縮短訊息內容。`,
+                flags: MessageFlags.Ephemeral,
+            });
         }
 
-        const channelName = channel.name || '';
-        const baseName = channelName.split('-')[0] || channelName;
-        const lowerBaseName = baseName.toLowerCase();
-        const role = interaction.guild?.roles.cache.find(r => r.name.toLowerCase() === lowerBaseName);
-
-        if (!baseName) {
-            return await interaction.reply({ content: '無法從頻道名稱取得身分組名稱，請確認頻道名稱格式為 `XXX-...`。', ephemeral: true });
+        if (
+            channelName === newName ||
+            normalizeChannelName(channelName) === normalizeChannelName(newName)
+        ) {
+            return interaction.reply({
+                content: `${newName} 跟目前頻道名稱相同，不用修改。`,
+                flags: MessageFlags.Ephemeral,
+            });
         }
 
+        const fallbackRole = interaction.options.getRole('target_role', true);
+        const role = resolveTargetRole(interaction.guild, baseName, fallbackRole);
         if (!role) {
-            return await interaction.reply({ content: `找不到名稱為 \`${baseName}\` 的身分組，請確認伺服器中已存在該身分組。`, ephemeral: true });
+            return interaction.reply({
+                content: `找不到與頻道 #${channelName} 對應的身分組。`,
+                flags: MessageFlags.Ephemeral,
+            });
         }
 
-        const newName = `${baseName}-${messageText}`;
-        if (channel.name === newName) {
-            return await interaction.reply({ content: `${newName} 跟頻道名稱相同，無需修改。`, ephemeral: true });
+        const rateLimit = checkChannelRenameLimit(channel.id);
+        if (!rateLimit.allowed) {
+            defaultLogger.warn('cmd:settime', `頻道 #${channelName} 觸發本地 10 分鐘改名節流`, {
+                channelId: channel.id,
+                user: interaction.user.tag,
+                retryAfterMs: rateLimit.retryAfterMs,
+            });
+            return interaction.reply({
+                content: `Discord 規定 10 分鐘內只能修改 2 次頻道名稱，請在 ${formatRetryAfter(rateLimit.retryAfterMs)} 後再試。`,
+                flags: MessageFlags.Ephemeral,
+            });
         }
 
-        const GAS_URL = 'https://script.google.com/macros/s/AKfycbzgYrWPZ8HWabSagbPKf6SyOFKoLfLx12bRoFporuYnTVtAZX9m7aiZX-mH2VwiV_x-/exec';
-        
+        await interaction.deferReply();
 
         try {
             await channel.setName(newName);
+            recordChannelRename(channel.id);
 
-            await interaction.reply({
-                content: `<@&${role.id}> ${messageText}`,
-                allowedMentions: { roles: [role.id] }
+            await interaction.editReply({
+                content: `<@&${role.id}> ${trimmedMessage}`,
+                allowedMentions: { roles: [role.id] },
             });
 
-            const [dateText, timeText] = messageText.split('-');
+            defaultLogger.info('cmd:settime', `頻道 #${channelName} 已更名為 #${newName}`, {
+                channelId: channel.id,
+                roleId: role.id,
+                user: interaction.user.tag,
+            });
 
-            fetch(GAS_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({
-                    user: interaction.user.tag,
-                    group: baseName,
-                    date: dateText,
-                    time: timeText
-                })
-            }).catch(err => console.error('傳送到試算表失敗:', err));
+            void sendGasRequest({
+                user: interaction.user.tag,
+                newName: baseName,
+                message: trimmedMessage,
+                channelId: channel.id,
+            });
         } catch (error) {
-            console.error(error);
-            if (error.status === 429) {
-                return await interaction.reply({
-                    content: 'Discord 規定10分鐘內只能修改2次頻道名稱。請等一下再試。',
-                    ephemeral: true
-                });
-            }
+            const diag = describeDiscordError(error);
+            defaultLogger.error('cmd:settime', `修改頻道名稱失敗：${diag.friendlyMessage}`, {
+                channelId: channel.id,
+                oldName: channelName,
+                newName,
+                discordCode: diag.discordCode,
+                httpStatus: diag.httpStatus,
+                error,
+            });
 
-            await interaction.reply({
-                content: '執行指令時發生錯誤，請檢查機器人是否有「管理頻道」權限。',
-                ephemeral: true
+            const errorMessage =
+                error?.status === 429
+                    ? 'Discord 規定 10 分鐘內只能修改 2 次頻道名稱，請稍後再試。'
+                    : `執行指令時發生錯誤：${diag.friendlyMessage}`;
+
+            await interaction.deleteReply().catch(() => {});
+            await interaction.followUp({
+                content: errorMessage,
+                flags: MessageFlags.Ephemeral,
+            }).catch(followUpErr => {
+                defaultLogger.error('cmd:settime', `錯誤回覆失敗：${followUpErr?.message || followUpErr}`, {
+                    error: followUpErr,
+                });
             });
         }
-    }
+    },
+
+    normalizeChannelName,
+    resolveTargetRole,
 };
