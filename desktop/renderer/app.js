@@ -13,6 +13,8 @@ const ENV_FIELDS = [
     'CLIENT_ID',
     'GUILD_IDS',
     'GAS_URL',
+    'SCHEDULE_GAS_URL',
+    'SCHEDULE_GAS_URL_2',
     'API_SECRET',
     'NOTIFY_CHANNEL_ID',
     'NOTIFY_ROLE_ID',
@@ -27,6 +29,13 @@ const state = {
     logSource: 'all',
     logSearch: '',
     expandedLogIds: new Set(),
+    schedule: null,
+    scheduleLoading: false,
+    scheduleError: null,
+    scheduleSearch: '',
+    scheduleSourceFilter: 'all',
+    scheduleNotes: {},
+    noteSaveTimers: new Map(),
     isDirty: false,
     toastTimer: null,
 };
@@ -35,6 +44,7 @@ const el = {
     navItems: document.querySelectorAll('.nav-item'),
     views: document.querySelectorAll('.view'),
     appVersion: document.getElementById('appVersion'),
+    scheduleCountBadge: document.getElementById('scheduleCountBadge'),
     logCountBadge: document.getElementById('logCountBadge'),
     unsavedNavDot: document.getElementById('unsavedNavDot'),
     titlebarStatusDot: document.getElementById('titlebarStatusDot'),
@@ -76,6 +86,18 @@ const el = {
     testNotifyRole: document.getElementById('testNotifyRole'),
     btnTestNotify: document.getElementById('btnTestNotify'),
     btnTestGas: document.getElementById('btnTestGas'),
+    btnRefreshSchedule: document.getElementById('btnRefreshSchedule'),
+    scheduleRefreshIcon: document.getElementById('scheduleRefreshIcon'),
+    scheduleRefreshLabel: document.getElementById('scheduleRefreshLabel'),
+    btnCopySchedule: document.getElementById('btnCopySchedule'),
+    scheduleErrorBanner: document.getElementById('scheduleErrorBanner'),
+    scheduleWarningBanner: document.getElementById('scheduleWarningBanner'),
+    scheduleSourceBtns: document.querySelectorAll('.schedule-source-btn'),
+    scheduleSearch: document.getElementById('scheduleSearch'),
+    scheduleMetaBar: document.getElementById('scheduleMetaBar'),
+    scheduleVisibleCount: document.getElementById('scheduleVisibleCount'),
+    scheduleSpreadsheetHint: document.getElementById('scheduleSpreadsheetHint'),
+    scheduleList: document.getElementById('scheduleList'),
     settingsForm: document.getElementById('settingsForm'),
     envPathDisplay: document.getElementById('envPathDisplay'),
     btnImportEnv: document.getElementById('btnImportEnv'),
@@ -331,6 +353,272 @@ function renderLogs() {
     }
 }
 
+function buildScheduleNoteKey(item) {
+    const date = String(item?.date || '').trim();
+    const code = String(item?.code || '').trim();
+    const group = String(item?.group || '').trim();
+    if (!code || !group) return '';
+    return `${date || code}|${code}|${group}`;
+}
+
+function persistScheduleNote(key, rawNote) {
+    if (!key) return;
+    const note = String(rawNote ?? '').trim().slice(0, 200);
+    if (note) {
+        state.scheduleNotes[key] = note;
+    } else {
+        delete state.scheduleNotes[key];
+    }
+
+    window.botApi.saveScheduleNote({ key, note }).then(res => {
+        if (!res.ok) {
+            showToast(`備註儲存失敗：${res.error}`, 'error');
+        }
+    });
+}
+
+function scheduleNoteSave(key, rawNote, immediate = false) {
+    if (!key) return;
+    const prevTimer = state.noteSaveTimers.get(key);
+    if (prevTimer) {
+        clearTimeout(prevTimer);
+        state.noteSaveTimers.delete(key);
+    }
+
+    const note = String(rawNote ?? '').trim().slice(0, 200);
+    if (note) {
+        state.scheduleNotes[key] = note;
+    } else {
+        delete state.scheduleNotes[key];
+    }
+
+    if (immediate) {
+        persistScheduleNote(key, note);
+        return;
+    }
+
+    const timer = setTimeout(() => {
+        state.noteSaveTimers.delete(key);
+        persistScheduleNote(key, note);
+    }, 320);
+    state.noteSaveTimers.set(key, timer);
+}
+
+function getScheduleItemNote(item) {
+    const key = buildScheduleNoteKey(item);
+    if (key && Object.prototype.hasOwnProperty.call(state.scheduleNotes, key)) {
+        return state.scheduleNotes[key];
+    }
+    return String(item?.note || '').trim();
+}
+
+function getFilteredScheduleItems() {
+    if (!state.schedule || !Array.isArray(state.schedule.items)) {
+        return [];
+    }
+
+    const keyword = state.scheduleSearch.trim().toLowerCase();
+    return state.schedule.items.filter(item => {
+        if (state.scheduleSourceFilter !== 'all' && item.sourceId !== state.scheduleSourceFilter) {
+            return false;
+        }
+        if (!keyword) {
+            return true;
+        }
+        const note = getScheduleItemNote(item);
+        return `${item.code} ${item.label} ${item.time} ${item.group} 週${item.weekday} ${item.sourceLabel || ''} ${note}`
+            .toLowerCase()
+            .includes(keyword);
+    });
+}
+
+function formatScheduleCopyText(items) {
+    if (!Array.isArray(items) || items.length === 0) return '';
+    return items
+        .map(item => {
+            const note = getScheduleItemNote(item);
+            return note ? `${item.code} ${item.group}（${note}）` : `${item.code} ${item.group}`;
+        })
+        .join('\n');
+}
+
+function renderSchedule() {
+    el.btnRefreshSchedule.disabled = state.scheduleLoading;
+    el.scheduleRefreshIcon.classList.toggle('is-spinning', state.scheduleLoading);
+    el.scheduleRefreshLabel.textContent = state.scheduleLoading ? '抓取中...' : '抓取時間表';
+
+    if (state.scheduleError) {
+        el.scheduleErrorBanner.textContent = `抓取失敗：${state.scheduleError}`;
+        el.scheduleErrorBanner.classList.remove('hidden');
+    } else {
+        el.scheduleErrorBanner.classList.add('hidden');
+    }
+
+    const schedule = state.schedule;
+    const warnings = schedule?.warnings || [];
+    if (warnings.length > 0) {
+        el.scheduleWarningBanner.textContent = `部分來源抓取失敗：${warnings.map(w => w.error).join('；')}`;
+        el.scheduleWarningBanner.classList.remove('hidden');
+    } else {
+        el.scheduleWarningBanner.classList.add('hidden');
+    }
+
+    if (!schedule) {
+        el.scheduleCountBadge.textContent = '--';
+        el.scheduleVisibleCount.textContent = '0 筆';
+        el.scheduleSpreadsheetHint.textContent = '';
+        el.scheduleMetaBar.textContent = state.scheduleLoading ? '正在連線抓取中...' : '尚未抓取';
+        el.btnCopySchedule.disabled = true;
+
+        el.scheduleList.innerHTML = '';
+        const li = document.createElement('li');
+        li.className = 'empty-state';
+        li.textContent = state.scheduleLoading
+            ? '正在從 Google Sheet 抓取未來 7 天時間表，請稍候...'
+            : '點擊右上角「抓取時間表」按鈕即可列出未來 7 天有排程的時段（例如：1222-2200 炎魔）。';
+        el.scheduleList.appendChild(li);
+        return;
+    }
+
+    const totalCount = schedule.items.length;
+    const filteredItems = getFilteredScheduleItems();
+
+    el.scheduleCountBadge.textContent = String(totalCount);
+    el.scheduleVisibleCount.textContent =
+        filteredItems.length === totalCount
+            ? `${totalCount} 筆`
+            : `${filteredItems.length} / ${totalCount} 筆`;
+
+    const sourceSummary = (schedule.sources || [])
+        .map(src => {
+            const shortLabel = src.id === 'sheet2' ? '表 2' : '表 1';
+            const namePart = src.spreadsheetName ? `(${src.spreadsheetName})` : '';
+            return src.ok
+                ? `${shortLabel}${namePart}：${src.count} 筆`
+                : `${shortLabel}：失敗`;
+        })
+        .join('  ·  ');
+    el.scheduleSpreadsheetHint.textContent = sourceSummary || (schedule.spreadsheetName ? `試算表：${schedule.spreadsheetName}` : '');
+    el.scheduleMetaBar.textContent = `最後抓取：${formatTime(schedule.fetchedAt)}${schedule.durationMs ? `（${schedule.durationMs}ms）` : ''}`;
+    el.btnCopySchedule.disabled = filteredItems.length === 0 || state.scheduleLoading;
+
+    el.scheduleList.innerHTML = '';
+
+    if (filteredItems.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'empty-state';
+        li.textContent = state.scheduleSearch.trim() || state.scheduleSourceFilter !== 'all'
+            ? '目前篩選條件下沒有符合的排程。'
+            : '未來 7 天目前沒有任何排程。';
+        el.scheduleList.appendChild(li);
+        return;
+    }
+
+    for (const item of filteredItems) {
+        const li = document.createElement('li');
+        li.className = 'schedule-entry-row';
+
+        const codeChip = document.createElement('span');
+        codeChip.className = 'schedule-time';
+        codeChip.textContent = item.code;
+
+        const sourceChip = document.createElement('span');
+        const isSheet2 = item.sourceId === 'sheet2';
+        sourceChip.className = `schedule-source-pill ${isSheet2 ? 'sheet2' : 'sheet1'}`;
+        sourceChip.textContent = isSheet2 ? '表 2' : '表 1';
+        sourceChip.title = item.spreadsheetName
+            ? `${item.sourceLabel} — ${item.spreadsheetName}`
+            : (item.sourceLabel || sourceChip.textContent);
+
+        const groupEl = document.createElement('span');
+        groupEl.className = 'schedule-group';
+        groupEl.textContent = item.group;
+
+        li.append(codeChip, sourceChip, groupEl);
+
+        const metaParts = [];
+        if (item.weekday) metaParts.push(`週${item.weekday}`);
+        if (item.row) metaParts.push(`B${item.row}`);
+        if (metaParts.length > 0) {
+            const refEl = document.createElement('span');
+            refEl.className = 'schedule-row-ref';
+            refEl.textContent = metaParts.join(' · ');
+            if (item.sheetName && item.row) {
+                refEl.title = `工作表「${item.sheetName}」第 ${item.row} 列`;
+            }
+            li.appendChild(refEl);
+        }
+
+        const noteKey = buildScheduleNoteKey(item);
+        const noteInput = document.createElement('input');
+        noteInput.type = 'text';
+        noteInput.className = 'schedule-note-input';
+        noteInput.maxLength = 200;
+        noteInput.placeholder = '小備註...';
+        noteInput.value = getScheduleItemNote(item);
+        noteInput.setAttribute('aria-label', `${item.code} ${item.group} 備註`);
+
+        noteInput.addEventListener('input', () => {
+            scheduleNoteSave(noteKey, noteInput.value, false);
+        });
+        noteInput.addEventListener('blur', () => {
+            scheduleNoteSave(noteKey, noteInput.value, true);
+        });
+        noteInput.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                scheduleNoteSave(noteKey, noteInput.value, true);
+                noteInput.blur();
+            }
+        });
+
+        li.appendChild(noteInput);
+        el.scheduleList.appendChild(li);
+    }
+}
+
+async function loadSchedule() {
+    if (state.scheduleLoading) return;
+    state.scheduleLoading = true;
+    state.scheduleError = null;
+    renderSchedule();
+
+    try {
+        const res = await window.botApi.fetchSchedule();
+        if (!res.ok) {
+            state.scheduleError = res.error || '無法讀取時間表';
+            showToast(`抓取失敗：${state.scheduleError}`, 'error');
+            return;
+        }
+
+        state.schedule = {
+            ...res.schedule,
+            durationMs: res.durationMs,
+        };
+        const count = res.schedule.items.length;
+        const warnCount = res.schedule.warnings?.length || 0;
+        if (warnCount > 0) {
+            showToast(
+                `部分來源成功（共 ${count} 筆），但有 ${warnCount} 個來源抓取失敗，請查看上方提示。`,
+                'error',
+            );
+        } else {
+            showToast(
+                count > 0
+                    ? `已抓回未來 7 天時間表，共 ${count} 筆排程。`
+                    : '已完成抓取，未來 7 天目前沒有排程。',
+                'success',
+            );
+        }
+    } catch (error) {
+        state.scheduleError = error?.message || String(error);
+        showToast(`抓取失敗：${state.scheduleError}`, 'error');
+    } finally {
+        state.scheduleLoading = false;
+        renderSchedule();
+    }
+}
+
 function formatAppVersion(version) {
     const match = String(version || '').trim().match(/^(\d+)\.(\d+)\.(\d+)/);
     if (!match) return `v${version}`;
@@ -473,6 +761,32 @@ function bindEvents() {
         }
     });
 
+    el.btnRefreshSchedule.addEventListener('click', () => {
+        void loadSchedule();
+    });
+
+    el.btnCopySchedule.addEventListener('click', async () => {
+        const text = formatScheduleCopyText(getFilteredScheduleItems());
+        if (!text) return;
+        await navigator.clipboard.writeText(text);
+        showToast('已複製時間表清單到剪貼簿。', 'success');
+    });
+
+    el.scheduleSourceBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            state.scheduleSourceFilter = btn.dataset.source;
+            el.scheduleSourceBtns.forEach(b => {
+                b.classList.toggle('active', b.dataset.source === state.scheduleSourceFilter);
+            });
+            renderSchedule();
+        });
+    });
+
+    el.scheduleSearch.addEventListener('input', () => {
+        state.scheduleSearch = el.scheduleSearch.value;
+        renderSchedule();
+    });
+
     el.filterBtns.forEach(btn => {
         btn.addEventListener('click', () => setLogFilter(btn.dataset.level));
     });
@@ -569,8 +883,11 @@ function bindEvents() {
             switchView('dashboard');
         } else if (event.key === '2') {
             event.preventDefault();
-            switchView('logs');
+            switchView('schedule');
         } else if (event.key === '3') {
+            event.preventDefault();
+            switchView('logs');
+        } else if (event.key === '4') {
             event.preventDefault();
             switchView('settings');
         } else if (event.key.toLowerCase() === 's' && state.activeView === 'settings') {
@@ -583,12 +900,14 @@ function bindEvents() {
 async function init() {
     bindEvents();
 
-    const [status, logs] = await Promise.all([
+    const [status, logs, notes] = await Promise.all([
         window.botApi.getStatus(),
         window.botApi.getLogs(),
+        window.botApi.getScheduleNotes(),
         loadConfig(),
     ]);
 
+    state.scheduleNotes = notes && typeof notes === 'object' ? notes : {};
     state.logs = logs.slice(-MAX_UI_LOGS);
     renderStatus(status);
     renderLogs();

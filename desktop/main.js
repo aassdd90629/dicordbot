@@ -5,6 +5,8 @@ const { BotService } = require('../bot/service');
 const { parseEnvConfig, readEnvConfig, writeEnvConfig, applyEnvToProcess } = require('../utils/envStore');
 const { defaultLogger } = require('../utils/logger');
 const { sendGasRequest } = require('../utils/discordErrors');
+const { fetchSchedule } = require('../utils/schedule');
+const { readScheduleNotes, updateScheduleNote } = require('../utils/scheduleNotes');
 const { createStatusIconPng } = require('./trayIcon');
 
 const DEFAULT_PREFS = {
@@ -64,6 +66,10 @@ function getLogDir() {
 
 function getPrefsPath() {
     return path.join(app.getPath('userData'), 'desktop-prefs.json');
+}
+
+function getScheduleNotesPath() {
+    return path.join(app.getPath('userData'), 'schedule-notes.json');
 }
 
 function loadPrefs() {
@@ -352,6 +358,29 @@ function registerIpcHandlers() {
             message: 'ping',
             test: true,
         });
+    });
+
+    ipcMain.handle('schedule:fetch', async () => {
+        return fetchSchedule({ logger: defaultLogger });
+    });
+
+    ipcMain.handle('schedule:getNotes', () => {
+        return readScheduleNotes(getScheduleNotesPath());
+    });
+
+    ipcMain.handle('schedule:saveNote', (_event, payload) => {
+        try {
+            const notes = updateScheduleNote(
+                getScheduleNotesPath(),
+                payload?.key,
+                payload?.note,
+            );
+            return { ok: true, notes };
+        } catch (error) {
+            const msg = error?.message || String(error);
+            defaultLogger.error('schedule', `儲存時間表備註失敗：${msg}`, { error });
+            return { ok: false, error: msg };
+        }
     });
 
     ipcMain.handle('config:get', () => {

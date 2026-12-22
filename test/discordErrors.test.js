@@ -58,6 +58,7 @@ describe('utils/discordErrors', () => {
 
         assert.equal(res.ok, true);
         assert.equal(res.status, 200);
+        assert.deepEqual(res.data, { ok: true });
         assert.equal(logger.getLogs().length, 1);
         assert.equal(logger.getLogs()[0].level, 'info');
     });

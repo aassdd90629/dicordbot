@@ -46,6 +46,16 @@
                         <span>總覽面板</span>
                         <kbd class="kbd">^1</kbd>
                     </button>
+                    <button class="nav-item" data-view="schedule">
+                        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                            <line x1="16" y1="2" x2="16" y2="6" />
+                            <line x1="8" y1="2" x2="8" y2="6" />
+                            <line x1="3" y1="10" x2="21" y2="10" />
+                        </svg>
+                        <span>時間表</span>
+                        <span id="scheduleCountBadge" class="badge">--</span>
+                    </button>
                     <button class="nav-item" data-view="logs">
                         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <polyline points="4 17 10 11 4 5" />
@@ -280,6 +290,64 @@
                     </div>
                 </section>
 
+                <!-- 時間表 -->
+                <section id="view-schedule" class="view">
+                    <header class="page-header page-header-row">
+                        <div>
+                            <h2>未來 7 天時間表</h2>
+                            <p class="muted">點擊「抓取時間表」取得未來 7 天（含今天）有排程的項目（無排程自動略過）</p>
+                        </div>
+                        <div class="page-header-actions">
+                            <button id="btnCopySchedule" class="btn btn-secondary" disabled>
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                </svg>
+                                <span>複製清單</span>
+                            </button>
+                            <button id="btnRefreshSchedule" class="btn btn-primary">
+                                <svg id="scheduleRefreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                                    <path d="M21 3v5h-5" />
+                                </svg>
+                                <span id="scheduleRefreshLabel">抓取時間表</span>
+                            </button>
+                        </div>
+                    </header>
+
+                    <div id="scheduleErrorBanner" class="alert-error hidden"></div>
+                    <div id="scheduleWarningBanner" class="alert-warn hidden"></div>
+
+                    <div class="schedule-toolbar">
+                        <div class="filter-group" role="group" aria-label="時間表來源篩選">
+                            <button class="schedule-source-btn active" data-source="all">全部</button>
+                            <button class="schedule-source-btn" data-source="sheet1">表 1</button>
+                            <button class="schedule-source-btn" data-source="sheet2">表 2</button>
+                        </div>
+                        <div class="search-wrap">
+                            <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="11" cy="11" r="8" />
+                                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                            </svg>
+                            <input id="scheduleSearch" type="search" class="search-input" placeholder="篩選代碼、時間、團名或備註（例如：1222、2200、炎魔）..." />
+                        </div>
+                        <div id="scheduleMetaBar" class="schedule-meta-bar">尚未抓取</div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panel-header">
+                            <div class="panel-title-group">
+                                <h4>排程清單</h4>
+                                <span id="scheduleVisibleCount" class="badge">0 筆</span>
+                            </div>
+                            <span id="scheduleSpreadsheetHint" class="schedule-sheet-meta"></span>
+                        </div>
+                        <ul id="scheduleList" class="schedule-list">
+                            <li class="empty-state">點擊右上角「抓取時間表」按鈕即可列出未來 7 天有排程的時段（例如：1222-2200 炎魔）。</li>
+                        </ul>
+                    </div>
+                </section>
+
                 <!-- 即時日誌 -->
                 <section id="view-logs" class="view">
                     <header class="page-header">
@@ -300,6 +368,7 @@
                             <option value="all">全部來源</option>
                             <option value="bot">bot</option>
                             <option value="cmd:settime">cmd:settime</option>
+                            <option value="schedule">schedule</option>
                             <option value="gas">gas</option>
                             <option value="http:notify">http:notify</option>
                             <option value="http:auth">http:auth</option>
@@ -396,8 +465,18 @@
                                 </div>
 
                                 <div class="field full">
-                                    <label for="env-GAS_URL">Google Apps Script URL <code>GAS_URL</code></label>
+                                    <label for="env-GAS_URL">寫入用 GAS 網址 <code>GAS_URL</code><span class="field-note">/settime 寫入試算表（GAS-code.js）</span></label>
                                     <input id="env-GAS_URL" name="GAS_URL" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+                                </div>
+
+                                <div class="field full">
+                                    <label for="env-SCHEDULE_GAS_URL">時間表 1 GAS 網址 <code>SCHEDULE_GAS_URL</code><span class="field-note">分日工作表版（GAS-schedule.js：B 班名 / F 時間）</span></label>
+                                    <input id="env-SCHEDULE_GAS_URL" name="SCHEDULE_GAS_URL" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+                                </div>
+
+                                <div class="field full">
+                                    <label for="env-SCHEDULE_GAS_URL_2">時間表 2 GAS 網址 <code>SCHEDULE_GAS_URL_2</code><span class="field-note">第 2 工作表版（GAS-schedule_2.js：B 團名 / D 時間 / E 日期 / F 備註）</span></label>
+                                    <input id="env-SCHEDULE_GAS_URL_2" name="SCHEDULE_GAS_URL_2" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
                                 </div>
 
                                 <div class="field full">
