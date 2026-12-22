@@ -18,11 +18,12 @@
 │   ├── main.js             # Electron 主程序（單實例鎖、系統匣 Tray、開機自啟、IPC）
 │   ├── preload.js          # contextBridge 安全 IPC 橋接層
 │   ├── trayIcon.js         # 動態狀態 PNG 圖示產生器
-│   └── renderer/           # 桌面管理介面（總覽／即時日誌／環境設定）
+│   └── renderer/           # 桌面管理介面（總覽／時間表／即時日誌／環境設定）
 ├── utils/
 │   ├── channelRateLimit.js # 每頻道 10 分鐘最多 2 次改名本地節流器
 │   ├── envStore.js         # 保留註解的 .env 讀寫模組
-│   └── loadCommands.js     # 共用斜線指令載入器
+│   ├── loadCommands.js     # 共用斜線指令載入器
+│   └── schedule.js         # Google Sheet 未來 7 天時間表抓取與格式化模組
 ├── index.js                # 純 CLI／雲端部署入口
 └── deploy-commands.js      # 斜線指令註冊腳本
 ```
@@ -40,6 +41,7 @@
 ### Windows 桌面控制台（Electron）
 - **系統匣常駐**：關閉視窗預設縮小至右下角系統匣，依機器人狀態動態變換圖示顏色（綠＝上線、黃＝啟動中、紅＝錯誤、灰＝停止）。
 - **總覽面板**：一鍵啟動／停止／重啟機器人、註冊斜線指令、即時運作計時器、連線伺服器數與 GAS 整合狀態，並支援直接發送 `/api/notify` 測試通知。
+- **時間表**：點擊「抓取時間表」按鈕後，並行透過兩個獨立讀取腳本（[GAS-schedule.js](notes/GAS-schedule.js) 與 [GAS-schedule_2.js](notes/GAS-schedule_2.js)）抓取兩份不同格式試算表的未來 7 天排程，無排程自動略過，合併排序後條列顯示，並支援來源篩選、每筆小備註輸入框與一鍵複製清單。
 - **即時日誌**：依 `INFO` / `WARN` / `ERROR` 篩選、關鍵字搜尋、自動捲動與一鍵複製。
 - **環境設定介面**：直接在視窗內編輯並儲存 `.env`（Token 與 Secret 預設遮罩），並可勾選 **Windows 登入時自動於背景啟動**。
 
@@ -61,7 +63,9 @@ cp .env.example .env
 | `TOKEN` | Discord Bot Token |
 | `CLIENT_ID` | Discord Application (Client) ID |
 | `GUILD_IDS` | 要註冊斜線指令的伺服器 ID，多個請以逗號分隔（相容舊版 `TEST_SERVER_ID` / `BOSS_SERVER_ID` / `aassdd51263sever` / `bosssever`） |
-| `GAS_URL` | Google Apps Script Web App 部署網址 |
+| `GAS_URL` | Google Apps Script Web App 部署網址（`/settime` 寫入試算表用，`notes/GAS-code.js`） |
+| `SCHEDULE_GAS_URL` | 時間表 1 讀取 GAS 網址（分日工作表版 `notes/GAS-schedule.js`：B 班名 / F 時間） |
+| `SCHEDULE_GAS_URL_2` | 時間表 2 讀取 GAS 網址（第 2 工作表版 `notes/GAS-schedule_2.js`：B 團名 / D 時間 / E 日期 / F 備註） |
 | `API_SECRET` | Express 與 GAS 共用的驗證密鑰 |
 | `NOTIFY_CHANNEL_ID` | GAS 反向通知的預設 Discord 頻道 ID |
 | `NOTIFY_ROLE_ID` | GAS 反向通知的預設標記身分組 ID |

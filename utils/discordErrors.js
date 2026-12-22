@@ -130,6 +130,7 @@ async function sendGasRequest(payload, options = {}) {
                 status: response.status,
                 durationMs,
                 error: gasErr,
+                data: parsedJson,
                 bodyPreview: preview,
             };
         }
@@ -152,6 +153,7 @@ async function sendGasRequest(payload, options = {}) {
             durationMs,
             contentType,
             gasMessage,
+            data: parsedJson,
             bodyPreview: preview,
         };
     } catch (error) {

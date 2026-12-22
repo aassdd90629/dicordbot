@@ -7,6 +7,8 @@ const MANAGED_ENV_KEYS = [
     'CLIENT_ID',
     'GUILD_IDS',
     'GAS_URL',
+    'SCHEDULE_GAS_URL',
+    'SCHEDULE_GAS_URL_2',
     'API_SECRET',
     'NOTIFY_CHANNEL_ID',
     'NOTIFY_ROLE_ID',
